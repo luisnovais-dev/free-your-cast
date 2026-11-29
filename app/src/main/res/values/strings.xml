@@ -5,7 +5,8 @@
     <!-- Notificação do foreground service -->
     <string name="notification_channel_name">Receptor ativo</string>
     <string name="notification_title">Receptor de espelhamento ativo</string>
-    <string name="notification_text">Wi-Fi Direct em escuta no canal do STA</string>
+    <string name="notification_text_waiting">Aguardando o grupo Wi-Fi Direct</string>
+    <string name="notification_text_stopped">Receptor parado</string>
     <string name="notification_text_active">%1$s · %2$s</string>
 
     <!-- Permissões -->

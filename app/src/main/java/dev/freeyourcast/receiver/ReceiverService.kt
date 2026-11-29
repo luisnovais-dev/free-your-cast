@@ -149,7 +149,7 @@ class ReceiverService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_receiver)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
+            .setContentText(getString(R.string.notification_text_waiting))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -165,11 +165,13 @@ class ReceiverService : Service() {
 
     private fun updateNotification() {
         val state = ReceiverRuntime.p2pState.value
-        val text = if (state.groupActive) {
-            val channel = state.channel?.let { "canal $it" } ?: "canal —"
-            getString(R.string.notification_text_active, channel, state.address ?: "—")
-        } else {
-            getString(R.string.notification_text)
+        val text = when (NotificationState.of(state.running, state.groupActive)) {
+            NotificationState.ACTIVE -> {
+                val channel = state.channel?.let { "canal $it" } ?: "canal —"
+                getString(R.string.notification_text_active, channel, state.address ?: "—")
+            }
+            NotificationState.WAITING -> getString(R.string.notification_text_waiting)
+            NotificationState.STOPPED -> getString(R.string.notification_text_stopped)
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_receiver)
