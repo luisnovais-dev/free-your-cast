@@ -35,30 +35,32 @@ internal class ConcurrentEnforcer(
     private var attempt = 0
     private var scheduled: ScheduledFuture<*>? = null
 
+    /** Trava só do agendamento. Nunca é segurada durante a conexão ADB, para não bloquear a tela. */
+    private val schedLock = Any()
+
     /** Próxima espera após a falha atual, em ms (para testes e diagnóstico). */
     val nextDelayMs: Long get() = EnforcementPolicy.retryDelayMs((attempt - 1).coerceAtLeast(0))
 
-    @Synchronized
     fun start() = schedule(0L)
 
-    /** Chamado quando o modo muda: reaplica já, sem esperar o período. */
-    @Synchronized
+    /** Chamado quando o modo muda: reaplica já, sem esperar o período. Não bloqueia. */
     fun requestNow() = schedule(0L)
 
-    @Synchronized
-    fun stop() {
+    /** Não bloqueia: só cancela o agendamento. Uma rodada em andamento termina sozinha. */
+    fun stop() = synchronized(schedLock) {
         scheduled?.cancel(false)
         scheduled = null
     }
 
-    @Synchronized
-    private fun schedule(delayMs: Long) {
+    private fun schedule(delayMs: Long) = synchronized(schedLock) {
         scheduled?.cancel(false)
         scheduled = executor.schedule({ runOnce() }, delayMs, TimeUnit.MILLISECONDS)
     }
 
-    /** Uma rodada: lê os pacotes ativos e desativa os da lista (no modo receptor). */
-    @Synchronized
+    /**
+     * Uma rodada: lê os pacotes ativos e desativa os da lista (no modo receptor).
+     * Roda no executor de fundo e faz I/O de rede sem segurar a trava de agendamento.
+     */
     internal fun runOnce() {
         val mode = modeProvider()
         if (mode != ReceiverMode.RECEPTOR_DESTE_APP) {
