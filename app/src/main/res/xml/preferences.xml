@@ -26,6 +26,16 @@
             android:summary="@string/pref_wifi_p2p_enable_summary"
             android:title="@string/pref_wifi_p2p_enable_title" />
 
+        <Preference
+            android:key="groupNetworkName"
+            android:persistent="false"
+            android:title="@string/pref_group_network_title" />
+
+        <Preference
+            android:key="groupPassphrase"
+            android:persistent="false"
+            android:title="@string/pref_group_passphrase_title" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/pref_category_appearance">

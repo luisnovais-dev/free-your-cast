@@ -23,6 +23,9 @@ internal class GroupCredentials(val networkName: String, val passphrase: String)
     override fun toString(): String = "GroupCredentials(networkName=$networkName, passphrase=***)"
 
     companion object {
+        /** Credenciais do processo: a UI e o grupo usam o mesmo par. */
+        val current: GroupCredentials by lazy { generate() }
+
         private const val ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
         /** SSID com prefixo DIRECT- (exigido pelo Wi-Fi Direct) e 4 caracteres aleatórios. */
@@ -76,11 +79,12 @@ class P2pReceiver(
     private val p2pManager =
         appContext.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
 
-    private val groupCredentials: GroupCredentials by lazy { GroupCredentials.generate() }
+    private val groupCredentials: GroupCredentials get() = GroupCredentials.current
 
     private var channel: WifiP2pManager.Channel? = null
     private var running = false
     private var receiverRegistered = false
+    private var staleGroupRetried = false
 
     private val intentFilter = IntentFilter().apply {
         addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -208,8 +212,7 @@ class P2pReceiver(
      *  1. override manual ([ConfigRepository.p2pListenChannel] ≠ 0);
      *  2. frequência atual do STA — o caso padrão, SCC sem scan ativo.
      */
-    private fun resolveOperatingFrequencyMhz(): Int? {
-        val manual = config.p2pListenChannel
+    private fun resolveOperatingFrequencyMhz(manual: Int): Int? {
         if (manual != ConfigRepository.CHANNEL_FOLLOW_STA) {
             val frequency = RadioChannels.channelToFrequencyMhz(manual)
             if (frequency != null) return frequency
@@ -253,8 +256,9 @@ class P2pReceiver(
             return
         }
 
-        val frequency = resolveOperatingFrequencyMhz()
-        val forced = config.p2pListenChannel != ConfigRepository.CHANNEL_FOLLOW_STA
+        val manual = config.p2pListenChannel
+        val frequency = resolveOperatingFrequencyMhz(manual)
+        val forced = manual != ConfigRepository.CHANNEL_FOLLOW_STA
         val listener = actionListener("createGroup", frequency, forced)
 
         if (frequency != null) {
@@ -284,6 +288,7 @@ class P2pReceiver(
                         "origem=${if (forced) "configuração manual" else "canal do STA"}",
                 )
                 publish {
+                    staleGroupRetried = false
                     it.copy(
                         running = true,
                         groupActive = true,
@@ -295,10 +300,31 @@ class P2pReceiver(
             }
 
             override fun onFailure(reason: Int) {
+                // BUSY no createGroup: sobrou um grupo do processo anterior, com outras
+                // credenciais. Remove e recria uma vez; sem essa limpeza, a UI mostraria
+                // SSID e senha que não batem com o grupo real.
+                if (op == "createGroup" && reason == WifiP2pManager.BUSY && !staleGroupRetried) {
+                    staleGroupRetried = true
+                    Log.w(TAG, "grupo anterior ainda ativo no sistema; removendo e recriando")
+                    removeGroupThen { createGroup() }
+                    return
+                }
                 Log.e(TAG, "$op falhou (reason=$reason)")
                 publish { it.copy(groupActive = false, lastError = "createGroup falhou ($reason)") }
             }
         }
+
+    /** Remove o grupo do sistema e executa [next] em qualquer resultado. */
+    private fun removeGroupThen(next: () -> Unit) {
+        val ch = channel ?: return
+        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = next()
+            override fun onFailure(reason: Int) {
+                Log.w(TAG, "removeGroup antes de recriar falhou (reason=$reason)")
+                next()
+            }
+        })
+    }
 
     private fun removeGroup() {
         val ch = channel ?: return

@@ -49,4 +49,9 @@
     <string name="pref_language_title">Idioma</string>
     <string name="pref_language_value">Padrão do sistema ›</string>
     <string name="pref_backup_title">Backup e restauração</string>
+    <string name="pref_group_network_title">Rede do grupo (SSID)</string>
+    <string name="pref_group_passphrase_title">Senha do grupo</string>
+    <string name="pref_passphrase_copied">Senha copiada para a área de transferência</string>
+    <string name="toggle_on">Ligado</string>
+    <string name="toggle_off">Desligado</string>
 </resources>

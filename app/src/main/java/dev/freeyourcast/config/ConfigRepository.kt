@@ -62,7 +62,8 @@ class ConfigRepository private constructor(context: Context) {
     init {
         prefs.registerOnSharedPreferenceChangeListener(changeListener)
         // Versões anteriores gravavam o modo ativo; ele nunca volta sozinho.
-        if (prefs.contains(KEY_DISCOVERY_MODE)) prefs.edit { remove(KEY_DISCOVERY_MODE) }
+        val legacy = ConfigMigration.legacyKeysToRemove(prefs.all.keys)
+        if (legacy.isNotEmpty()) prefs.edit { legacy.forEach { remove(it) } }
     }
 
     /** Registro manual (o serviço registra/desregistra junto com o ciclo de vida). */
@@ -151,4 +152,10 @@ class ConfigRepository private constructor(context: Context) {
                 instance ?: ConfigRepository(context).also { instance = it }
             }
     }
+}
+
+/** Chaves gravadas por versões anteriores que nunca voltam a ser lidas. Pura, para teste. */
+object ConfigMigration {
+    fun legacyKeysToRemove(present: Collection<String>): Set<String> =
+        present.filter { it == ConfigRepository.KEY_DISCOVERY_MODE }.toSet()
 }

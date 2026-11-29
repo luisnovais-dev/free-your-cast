@@ -1,6 +1,8 @@
 package dev.freeyourcast
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -15,6 +17,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import dev.freeyourcast.config.ConfigRepository
+import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
 import dev.freeyourcast.receiver.ReceiverService
@@ -92,6 +95,20 @@ class SettingsFragment : PreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.sharedPreferencesName = ConfigRepository.PREFS_NAME
         setPreferencesFromResource(R.xml.preferences, rootKey)
+
+        // SSID e senha do grupo: a senha precisa estar visível para o usuário conectar o celular.
+        // Tocar na senha copia para a área de transferência.
+        val credentials = GroupCredentials.current
+        findPreference<Preference>("groupNetworkName")?.summary = credentials.networkName
+        findPreference<Preference>("groupPassphrase")?.apply {
+            summary = credentials.passphrase
+            setOnPreferenceClickListener {
+                val clipboard = requireContext().getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText(title, credentials.passphrase))
+                Toast.makeText(requireContext(), R.string.pref_passphrase_copied, Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
 
         // Canal de escuta: só aceita número válido (0 = seguir o canal do STA).
         findPreference<EditTextPreference>(ConfigRepository.KEY_P2P_LISTEN_CHANNEL)

@@ -139,7 +139,7 @@ Formato: `C-nn: enunciado — verificação.` Os limiares numéricos vêm todos 
 
 ### 4.5 Permissões, boot e processo
 
-- **C-23:** O app deve declarar apenas as permissões necessárias aos requisitos acima (`NEARBY_WIFI_DEVICES` ou equivalentes, localização quando exigida pela descoberta P2P no Android-alvo, notificação de foreground service onde aplicável — a validar por nível de API alvo).
+- **C-23:** O app deve declarar apenas as permissões necessárias aos requisitos acima: `NEARBY_WIFI_DEVICES` (Android 13+), localização fina (`ACCESS_FINE_LOCATION`) em todas as versões, porque a frequência do STA (`WifiInfo`, base do SCC, C-11) só é exposta com ela (verificado na TV, API 34), e notificação de foreground service. Emenda de produto aceita pelo mantenedor na PR #8.
 
 - **C-24:** Um receiver de boot (ou foreground service iniciado no boot) deve subir o receptor em **<60 s após o boot** (a validar: janela exata), sem exigir interação do usuário.
 

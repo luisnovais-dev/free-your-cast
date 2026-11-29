@@ -34,15 +34,17 @@ class ToggleView @JvmOverloads constructor(
     private val colorMuted = ContextCompat.getColor(context, R.color.fyc_muted)
 
     init {
-        // Só o SwitchPreferenceCompat controla o valor; a view não captura toque nem foco.
+        // Só o SwitchPreferenceCompat controla o valor; a view não captura toque nem foco
+        // (o foco fica na linha). O estado é anunciado pela descrição de acessibilidade.
         isFocusable = false
         isClickable = false
+        contentDescription = context.getString(R.string.toggle_off)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
-            (TRACK_W_DP * density).toInt(),
-            (TRACK_H_DP * density).toInt(),
+            resolveSize((TRACK_W_DP * density).toInt(), widthMeasureSpec),
+            resolveSize((TRACK_H_DP * density).toInt(), heightMeasureSpec),
         )
     }
 
@@ -80,6 +82,9 @@ class ToggleView @JvmOverloads constructor(
     override fun setChecked(value: Boolean) {
         if (checked != value) {
             checked = value
+            contentDescription = context.getString(
+                if (value) R.string.toggle_on else R.string.toggle_off,
+            )
             invalidate()
         }
     }
