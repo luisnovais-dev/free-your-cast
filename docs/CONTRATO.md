@@ -194,7 +194,7 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-01 grupo em boot, passivo, canal do STA | `boot/BootReceiver` → `receiver/ReceiverService` → `p2p/P2pReceiver.createGroup` | concreto |
 | C-02 ≥95% pings em repouso | `p2p/P2pReceiver` (escuta passiva) + verificação | hw |
 | C-03 ≥90% pings em sessão | `p2p/P2pReceiver` + verificação | hw |
-| C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver.discoverPeers` (só ACTIVE) + `config.discoveryMode` | concreto |
+| C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver` sem `discoverPeers` no start; modo ativo removido da configuração (#2) | concreto |
 | C-05 auto-recuperação sem reiniciar | `p2p/P2pReceiver.handleConnectionChanged` (recria grupo) | concreto |
 | C-06 acompanhar troca de canal do STA | `p2p/P2pReceiver.resolveOperatingFrequencyMhz` (a validar: listener de troca) | parcial |
 | C-07 sem descoberta ativa sem ação+aviso | modo ativo removido da configuração; varredura temporária com aviso em #6 | parcial |
