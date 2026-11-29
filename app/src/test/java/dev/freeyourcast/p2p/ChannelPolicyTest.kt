@@ -17,7 +17,7 @@ class ChannelPolicyTest {
         connectedMhz: Int = 0,
         bssid: String? = this.bssid,
         scan: List<StaScanEntry> = emptyList(),
-    ) = StaSnapshot(networkId, bssid, connectedMhz, scan)
+    ) = StaSnapshot(networkId != -1, bssid, connectedMhz, scan)
 
     // ------------------------------------------------------- operatingChoice (AC1)
 

@@ -6,11 +6,12 @@ import dev.freeyourcast.config.ConfigRepository
 internal data class StaScanEntry(val bssid: String, val frequencyMhz: Int)
 
 /**
- * Leitura do STA feita pelo receptor. `networkId == -1` significa sem associação;
+ * Leitura do STA feita pelo receptor. `associated` vem do estado do supplicant
+ * (COMPLETED): o `networkId` não é confiável para apps, que o recebem como -1.
  * `connectedMhz == 0` significa frequência desconhecida.
  */
 internal data class StaSnapshot(
-    val networkId: Int,
+    val associated: Boolean,
     val bssid: String?,
     val connectedMhz: Int,
     val scanResults: List<StaScanEntry>,
@@ -63,7 +64,7 @@ internal object ChannelPolicy {
                 return OperatingChoice(it, FrequencySource.MANUAL)
             }
         }
-        if (sta.networkId != -1 && sta.connectedMhz > 0) {
+        if (sta.associated && sta.connectedMhz > 0) {
             return OperatingChoice(sta.connectedMhz, FrequencySource.STA)
         }
         val scanned = sta.bssid?.let { target ->

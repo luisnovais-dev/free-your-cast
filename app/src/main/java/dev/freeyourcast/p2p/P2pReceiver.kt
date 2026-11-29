@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pGroup
@@ -253,8 +254,9 @@ class P2pReceiver(
         val scans = runCatching { wifiManager.scanResults }
             .getOrDefault(emptyList())
             .map { StaScanEntry(it.BSSID, it.frequency) }
+        // networkId é -1 para apps (redigido pelo sistema); o estado do supplicant é o sinal confiável.
         return StaSnapshot(
-            networkId = info?.networkId ?: -1,
+            associated = info?.supplicantState == SupplicantState.COMPLETED,
             bssid = info?.bssid,
             connectedMhz = info?.frequency ?: 0,
             scanResults = scans,
@@ -281,6 +283,7 @@ class P2pReceiver(
             return
         }
         val desired = desiredFrequency()
+        Log.i(TAG, "decisão: retry=$retry desired=$desired")
         execute(if (retry) machine.retryFired(desired) else machine.reevaluate(desired))
     }
 
