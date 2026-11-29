@@ -59,4 +59,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Robolectric: roda o WifiP2pConfig.Builder real na JVM (testes do caminho do grupo).
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

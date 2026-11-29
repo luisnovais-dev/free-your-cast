@@ -18,6 +18,17 @@ import dev.freeyourcast.receiver.ReceiverRuntime
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
+/**
+ * Config do grupo: frequência explícita (SCC) com credenciais próprias. Sem endereço de peer,
+ * o Builder exige nome de rede e senha (sem eles, `build()` lança IllegalStateException).
+ */
+internal fun buildGroupConfig(credentials: GroupCredentials, frequencyMhz: Int): WifiP2pConfig =
+    WifiP2pConfig.Builder()
+        .setNetworkName(credentials.networkName)
+        .setPassphrase(credentials.passphrase)
+        .setGroupOperatingFrequency(frequencyMhz)
+        .build()
+
 /** Credenciais do grupo criado pelo receptor: SSID `DIRECT-…` e senha WPA2 aleatórias. */
 internal class GroupCredentials(val networkName: String, val passphrase: String) {
     override fun toString(): String = "GroupCredentials(networkName=$networkName, passphrase=***)"
@@ -131,6 +142,7 @@ class P2pReceiver(
     fun start() {
         if (running) return
         running = true
+        staleGroupRetried = false
         ensureChannel()
         registerReceiver()
         applyConfiguration()
@@ -265,11 +277,7 @@ class P2pReceiver(
             // minSdk 29: frequência explícita no config => canal do grupo = canal do STA (C-11).
             // Sem endereço de peer, o Builder exige nome de rede e senha: o próprio
             // grupo define essas credenciais (geradas uma vez por processo, nunca logadas).
-            val wifiConfig = WifiP2pConfig.Builder()
-                .setNetworkName(groupCredentials.networkName)
-                .setPassphrase(groupCredentials.passphrase)
-                .setGroupOperatingFrequency(frequency)
-                .build()
+            val wifiConfig = buildGroupConfig(groupCredentials, frequency)
             p2pManager.createGroup(ch, wifiConfig, listener)
         } else {
             // Frequência do STA desconhecida (caso raro, sem associação ativa): o driver
@@ -303,16 +311,36 @@ class P2pReceiver(
                 // BUSY no createGroup: sobrou um grupo do processo anterior, com outras
                 // credenciais. Remove e recria uma vez; sem essa limpeza, a UI mostraria
                 // SSID e senha que não batem com o grupo real.
-                if (op == "createGroup" && reason == WifiP2pManager.BUSY && !staleGroupRetried) {
-                    staleGroupRetried = true
-                    Log.w(TAG, "grupo anterior ainda ativo no sistema; removendo e recriando")
-                    removeGroupThen { createGroup() }
+                if (op == "createGroup" && reason == WifiP2pManager.BUSY) {
+                    onGroupBusy()
                     return
                 }
                 Log.e(TAG, "$op falhou (reason=$reason)")
                 publish { it.copy(groupActive = false, lastError = "createGroup falhou ($reason)") }
             }
         }
+
+    /**
+     * BUSY no createGroup: já existe um grupo no sistema. Pergunta qual é antes de agir:
+     *  - grupo com as nossas credenciais: está ativo, só sincroniza o estado (sem remover,
+     *    para não derrubar um celular conectado);
+     *  - grupo de outro processo (credenciais antigas): remove e recria uma vez.
+     */
+    @Suppress("MissingPermission") // permissão checada em hasP2pPermission() antes da chamada
+    private fun onGroupBusy() {
+        val ch = channel ?: return
+        if (!hasP2pPermission()) return
+        p2pManager.requestGroupInfo(ch) { group ->
+            val stale = group != null && group.networkName != groupCredentials.networkName
+            if (stale && !staleGroupRetried) {
+                staleGroupRetried = true
+                Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
+                removeGroupThen { createGroup() }
+            } else {
+                publish { it.copy(groupActive = group != null, networkName = group?.networkName ?: it.networkName) }
+            }
+        }
+    }
 
     /** Remove o grupo do sistema e executa [next] em qualquer resultado. */
     private fun removeGroupThen(next: () -> Unit) {

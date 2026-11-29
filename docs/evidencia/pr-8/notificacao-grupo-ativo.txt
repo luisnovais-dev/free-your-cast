@@ -1,0 +1,4 @@
+Notificação do receptor (dumpsys notification, TV HQS32NKHM, API 34), commit do build instalado:
+A sombra de notificações da TV não lista notificações contínuas de baixa importância; a notificação está postada (id=42, canal receiver).
+  android.title=String (Receptor de espelhamento ativo)
+  android.text=String (canal 1 · 192.168.49.1)

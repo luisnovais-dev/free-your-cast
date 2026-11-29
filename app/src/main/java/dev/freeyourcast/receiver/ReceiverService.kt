@@ -20,6 +20,12 @@ import dev.freeyourcast.miracast.MiracastSinkStub
 import dev.freeyourcast.p2p.P2pReceiver
 import dev.freeyourcast.protocol.Protocol
 import dev.freeyourcast.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground service que mantém o receptor vivo enquanto a TV estiver ligada.
@@ -52,6 +58,9 @@ class ReceiverService : Service() {
             if (key != null) onConfigChanged(key)
         }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateJob: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         config = ConfigRepository.getInstance(this)
@@ -64,6 +73,10 @@ class ReceiverService : Service() {
 
         config.addListener(preferenceListener)
         ReceiverRuntime.setServiceRunning(true)
+        // A notificação segue o estado real do grupo (sobe, cai, muda), não só a configuração.
+        stateJob = serviceScope.launch {
+            ReceiverRuntime.p2pState.collect { updateNotification() }
+        }
         Log.i(TAG, "receptor iniciado")
     }
 
@@ -80,6 +93,8 @@ class ReceiverService : Service() {
     }
 
     override fun onDestroy() {
+        stateJob?.cancel()
+        serviceScope.cancel()
         config.removeListener(preferenceListener)
         protocols.forEach { it.stop() }
         mdns?.stop()
