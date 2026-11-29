@@ -152,11 +152,14 @@ class ReceiverService : Service() {
 
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
+        // Canal novo com importância padrão: a TV não mostra canais de baixa importância na
+        // sombra de notificações, e a importância de um canal existente não pode ser mudada.
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -164,7 +167,7 @@ class ReceiverService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text_waiting))
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
 
@@ -191,7 +194,7 @@ class ReceiverService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(text)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
         getSystemService(NotificationManager::class.java)
@@ -200,7 +203,8 @@ class ReceiverService : Service() {
 
     companion object {
         private const val TAG = "ReceiverService"
-        private const val CHANNEL_ID = "receiver"
+        private const val CHANNEL_ID = "receiver_status"
+        private const val LEGACY_CHANNEL_ID = "receiver"
         private const val NOTIFICATION_ID = 42
 
         const val ACTION_RELOAD = "dev.freeyourcast.action.RELOAD"
