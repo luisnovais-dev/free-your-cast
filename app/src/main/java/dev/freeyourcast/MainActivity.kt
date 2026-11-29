@@ -10,13 +10,23 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import dev.freeyourcast.concurrent.AdbCommands
+import dev.freeyourcast.concurrent.ConcurrentReceivers
+import dev.freeyourcast.concurrent.LocalAdb
+import dev.freeyourcast.concurrent.PackageState
+import dev.freeyourcast.concurrent.PackageStates
+import dev.freeyourcast.concurrent.ReceiverMode
 import dev.freeyourcast.config.ConfigRepository
+import java.io.File
 import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
@@ -111,6 +121,35 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
         }
 
+        // Receptores concorrentes (issue #18): ao escolher o modo do app, pede confirmação antes.
+        val concurrentCategory = findPreference<PreferenceCategory>("concurrentCategory")
+        ConcurrentReceivers.ALL.forEach { receiver ->
+            concurrentCategory?.addPreference(
+                Preference(requireContext()).apply {
+                    key = "concurrentStatus.${receiver.packageName}"
+                    title = receiver.label
+                    summary = getString(R.string.status_unknown)
+                    isPersistent = false
+                    isSelectable = false
+                },
+            )
+        }
+        findPreference<ListPreference>(ConfigRepository.KEY_CONCURRENT_MODE)?.setOnPreferenceChangeListener { pref, newValue ->
+            if (newValue == ReceiverMode.RECEPTOR_DESTE_APP.name) {
+                AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.pref_concurrent_confirm_title)
+                    .setMessage(R.string.pref_concurrent_confirm_message)
+                    .setPositiveButton(R.string.pref_concurrent_confirm_yes) { _, _ ->
+                        (pref as ListPreference).value = newValue as String
+                    }
+                    .setNegativeButton(R.string.pref_concurrent_confirm_no, null)
+                    .show()
+                false
+            } else {
+                true
+            }
+        }
+
         // Canal de escuta: só aceita número válido (0 = seguir o canal do STA).
         findPreference<EditTextPreference>(ConfigRepository.KEY_P2P_LISTEN_CHANNEL)
             ?.apply {
@@ -143,10 +182,38 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onResume() {
         super.onResume()
+        refreshConcurrentStatus()
         render(ReceiverRuntime.p2pState.value)
         viewLifecycleOwner.lifecycleScope.launch {
             ReceiverRuntime.p2pState.collect { render(it) }
         }
+    }
+
+    /** Estado de cada pacote, lido do adbd local em segundo plano. Falha vira texto curto. */
+    private fun refreshConcurrentStatus() {
+        val context = requireContext().applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val result: Map<String, String> = runCatching {
+                val adb = LocalAdb(File(context.filesDir, "adb"))
+                val enabled = adb.run(AdbCommands.LIST_ENABLED).output
+                val disabled = adb.run(AdbCommands.LIST_DISABLED).output
+                ConcurrentReceivers.ALL.associate { receiver ->
+                    val label = when (PackageStates.stateOf(receiver.packageName, enabled, disabled)) {
+                        PackageState.ENABLED -> getString(R.string.pref_concurrent_state_enabled)
+                        PackageState.DISABLED -> getString(R.string.pref_concurrent_state_disabled)
+                        PackageState.MISSING -> getString(R.string.pref_concurrent_state_missing)
+                    }
+                    receiver.packageName to label
+                }
+            }.getOrElse { ConcurrentReceivers.ALL.associate { it.packageName to getString(R.string.pref_concurrent_state_unavailable) } }
+            main.post {
+                if (!isAdded) return@post
+                result.forEach { (pkg, text) ->
+                    findPreference<Preference>("concurrentStatus.$pkg")?.summary = text
+                }
+            }
+        }, "concurrent-status").apply { isDaemon = true }.start()
     }
 
     private var lastStatus: NotificationText? = null

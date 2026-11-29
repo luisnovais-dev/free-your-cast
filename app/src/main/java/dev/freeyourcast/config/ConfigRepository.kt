@@ -98,6 +98,11 @@ class ConfigRepository private constructor(context: Context) {
         }
         set(value) = prefs.edit { putString(KEY_P2P_LISTEN_CHANNEL, value.toString()) }
 
+    /** Modo de receptor concorrente: "RECEPTOR_DESTE_APP" ou "FABRICANTE" (padrão). Issue #18. */
+    var concurrentModeRaw: String?
+        get() = prefs.getString(KEY_CONCURRENT_MODE, null)
+        set(value) = prefs.edit().putString(KEY_CONCURRENT_MODE, value).apply()
+
     // ---------------------------------------------------------------- Protocolos
 
     var supportMiracast: Boolean
@@ -139,6 +144,7 @@ class ConfigRepository private constructor(context: Context) {
         const val KEY_SUPPORT_CAST = "supportCast"
         const val KEY_SUPPORT_DLNA = "supportDlna"
         const val KEY_ADVERTISE_MDNS = "advertiseMdns"
+        const val KEY_CONCURRENT_MODE = "concurrentMode"
 
         /** Valor de [p2pListenChannel] que significa "seguir o canal do STA". */
         const val CHANNEL_FOLLOW_STA = 0

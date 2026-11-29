@@ -55,4 +55,16 @@
     <string name="toggle_on">Ligado</string>
     <string name="toggle_off">Desligado</string>
     <string name="toast_group_active">Grupo Wi-Fi Direct ativo</string>
+    <string name="pref_category_concurrent">Receptores concorrentes</string>
+    <string name="pref_concurrent_mode_title">Modo de receptor</string>
+    <string name="pref_concurrent_mode_fabricante">Fabricante (o app não altera os outros receptores)</string>
+    <string name="pref_concurrent_mode_receptor">Receptor deste app (desativa os receptores concorrentes)</string>
+    <string name="pref_concurrent_confirm_title">Trocar para Receptor deste app?</string>
+    <string name="pref_concurrent_confirm_message">O app vai desativar MaxShare, plataforma de espelhamento do fabricante e Kindlink, e reaplicar a desativação a cada boot enquanto este modo estiver ativo. Para desfazer, escolha Fabricante.</string>
+    <string name="pref_concurrent_confirm_yes">Confirmar</string>
+    <string name="pref_concurrent_confirm_no">Cancelar</string>
+    <string name="pref_concurrent_state_enabled">Ativo</string>
+    <string name="pref_concurrent_state_disabled">Desativado pelo app</string>
+    <string name="pref_concurrent_state_missing">Não instalado</string>
+    <string name="pref_concurrent_state_unavailable">Conexão ADB local indisponível</string>
 </resources>

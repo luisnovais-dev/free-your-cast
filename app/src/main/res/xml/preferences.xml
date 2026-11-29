@@ -38,6 +38,19 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="concurrentCategory"
+        android:title="@string/pref_category_concurrent">
+
+        <ListPreference
+            android:defaultValue="FABRICANTE"
+            android:entries="@array/concurrent_mode_entries"
+            android:entryValues="@array/concurrent_mode_values"
+            android:key="concurrentMode"
+            android:title="@string/pref_concurrent_mode_title" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/pref_category_appearance">
 
         <Preference
