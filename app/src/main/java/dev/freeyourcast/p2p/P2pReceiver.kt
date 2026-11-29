@@ -274,9 +274,13 @@ class P2pReceiver(
     private fun decide(retry: Boolean) {
         if (!running || !config.wifiP2PEnable) return
         if (channel == null) {
-            execute(machine.onUnavailable())
-            publish { it.copy(lastError = "canal Wi-Fi Direct indisponível") }
-            return
+            // Nova tentativa também reinicializa o canal (N-C): sem isso, um canal nulo no start nunca volta.
+            ensureChannel()
+            if (channel == null) {
+                execute(machine.onUnavailable())
+                publish { it.copy(lastError = "canal Wi-Fi Direct indisponível") }
+                return
+            }
         }
         if (!hasP2pPermission()) {
             Log.e(TAG, "permissão Wi-Fi Direct ausente; grupo não criado")

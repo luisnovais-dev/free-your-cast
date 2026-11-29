@@ -207,7 +207,18 @@ class GroupStateMachineTest {
     fun `ambiente indisponivel agenda nova leitura em 60 s e nao fica preso (N4, B3)`() {
         val m = GroupStateMachine().apply { start() }
         assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L)), m.onUnavailable())
+        // o timer disparou e ainda não há canal: tem que agendar de novo (N-A)
+        assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L)), m.onUnavailable())
         assertEquals(emptyList<GroupEffect>(), m.reevaluate(null))
+    }
+
+    @Test
+    fun `remocao de grupo alheio tem watchdog (N-B)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, busyCode, busy = true)
+        val effects = m.onForeignGroup(gen, alreadyRetried = false)
+        assertTrue(effects.contains(GroupEffect.ScheduleRetry(30_000L)))
     }
 
     // ------------------------------------------------ operação sem retorno (B2)

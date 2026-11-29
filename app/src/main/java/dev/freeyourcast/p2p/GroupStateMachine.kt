@@ -162,7 +162,6 @@ internal class GroupStateMachine {
 
     /** Sem canal ou sem permissão: não há o que tentar agora. Cancela a leitura pendente. */
     fun onUnavailable(): List<GroupEffect> {
-        if (retryScheduled) return emptyList()
         retryScheduled = true
         return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.WAIT_INTERVAL_MS))
     }
@@ -187,7 +186,7 @@ internal class GroupStateMachine {
         if (alreadyRetried || foreignRetried) return onOtherGroup(generationOfCall)
         foreignRetried = true
         removeInFlight = true
-        return listOf(GroupEffect.RemoveGroup(generationOfCall))
+        return listOf(GroupEffect.RemoveGroup(generationOfCall), armWatchdog())
     }
 
     /**
