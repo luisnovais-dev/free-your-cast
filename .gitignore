@@ -1,0 +1,36 @@
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+.secrets/
+*.pem
+*.key
+
+# Dependências e builds
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.gradle/
+local.properties
+
+# Backups, dumps e temporários
+backups/
+*.dump
+*.sql.gz
+cookies.txt
+_tmp*
+.DS_Store
+
+# Logs
+*.log
+
+# Ferramentas locais de agentes (nunca versionadas)
+.agent/
+.claude/worktrees/
+.claude/settings.local.json
+.claude/tmp-*
+.claude/*.log

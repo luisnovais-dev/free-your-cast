@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Tema escuro simples, compatível com TV/D-pad.
+      preferenceTheme é obrigatório para o PreferenceFragmentCompat renderizar
+      (herança AppCompat; sem ele os widgets caem em estilo indeterminado).
+    -->
+    <style name="Theme.FreeYourCast" parent="Theme.AppCompat">
+        <item name="colorPrimary">#1E88E5</item>
+        <item name="colorPrimaryDark">#0D47A1</item>
+        <item name="colorAccent">#3DDC84</item>
+        <item name="android:windowBackground">#101418</item>
+        <item name="android:colorBackground">#101418</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+    </style>
+</resources>

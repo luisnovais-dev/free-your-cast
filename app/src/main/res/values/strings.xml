@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Free Your Cast</string>
+
+    <!-- Notificação do foreground service -->
+    <string name="notification_channel_name">Receptor ativo</string>
+    <string name="notification_title">Receptor de espelhamento ativo</string>
+    <string name="notification_text">Wi-Fi Direct em escuta no canal do STA</string>
+    <string name="notification_text_active">%1$s · %2$s</string>
+
+    <!-- Permissões -->
+    <string name="permission_denied">Permissões negadas: alguns protocolos não vão funcionar.</string>
+
+    <!-- Tela de configuração -->
+    <string name="pref_category_p2p">Receptor Wi-Fi Direct</string>
+    <string name="pref_category_protocols">Protocolos</string>
+    <string name="pref_category_discovery">Descoberta</string>
+    <string name="pref_category_status">Status</string>
+
+    <string name="pref_wifi_p2p_enable_title">Ativar receptor Wi-Fi Direct</string>
+    <string name="pref_wifi_p2p_enable_summary">Cria o grupo em escuta passiva no mesmo canal da rede Wi-Fi do aparelho, sem varredura ativa.</string>
+
+    <string name="pref_p2p_channel_title">Canal de escuta</string>
+    <string name="pref_p2p_channel_summary">0 = seguir o canal da rede Wi-Fi (recomendado em rádio única)</string>
+
+    <string name="pref_support_miracast_title">Suportar Miracast (Wi-Fi Display)</string>
+    <string name="pref_support_miracast_summary">Espelhamento de tela via Wi-Fi Direct.</string>
+
+    <string name="pref_miracast_switch_title">Chave de espelhamento visível por padrão</string>
+    <string name="pref_miracast_switch_summary">Exibe a chave de ligar/desligar o espelhamento na tela inicial.</string>
+
+    <string name="pref_support_airplay_title">Suportar receptor AirPlay</string>
+    <string name="pref_support_airplay_summary">Recebe espelhamento e áudio de iOS e macOS.</string>
+
+    <string name="pref_support_cast_title">Suportar receptor Google Cast</string>
+    <string name="pref_support_cast_summary">Recebe sessões de apps de cast na mesma rede.</string>
+
+    <string name="pref_support_dlna_title">Suportar renderizador UPnP/DLNA</string>
+    <string name="pref_support_dlna_summary">Recebe push de mídia e controle remoto de apps da LAN.</string>
+
+    <string name="pref_advertise_mdns_title">Anunciar serviços via mDNS</string>
+    <string name="pref_advertise_mdns_summary">Publica os serviços do receptor na rede local para os apps acharem o aparelho.</string>
+
+    <string name="pref_discovery_mode_title">Modo de descoberta</string>
+    <string name="pref_discovery_mode_summary">Passiva = sem varredura de rádio. Ativa = varre peers periodicamente.</string>
+    <string-array name="discovery_mode_entries">
+        <item>Passiva (recomendado)</item>
+        <item>Ativa</item>
+    </string-array>
+    <string-array name="discovery_mode_values">
+        <item>PASSIVE</item>
+        <item>ACTIVE</item>
+    </string-array>
+
+    <string name="pref_channel_invalid">Canal inválido: %1$d</string>
+
+    <!-- Status do receptor -->
+    <string name="status_group_off">Receptor parado</string>
+    <string name="status_group_waiting">Aguardando grupo</string>
+    <string name="status_group_active">Grupo ativo: %1$s</string>
+    <string name="status_channel_value">Canal %1$d (%2$d MHz)</string>
+    <string name="status_address_title">Endereço IPv4 do P2P</string>
+    <string name="status_group_title">Grupo Wi-Fi Direct</string>
+    <string name="status_channel_title">Canal operacional</string>
+    <string name="status_error_title">Último erro</string>
+    <string name="status_unknown">—</string>
+    <string name="status_ok">Sem erros</string>
+</resources>

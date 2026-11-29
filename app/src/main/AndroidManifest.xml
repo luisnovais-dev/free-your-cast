@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Esqueleto do receptor.
+
+  Permissões de grupo em nível de assinatura/privilegiado:
+  * CONFIGURE_WIFI_DISPLAY (signature|privileged) — necessária para configurar o
+    endpoint Wi-Fi Display (protocolo Miracast) via WifiDisplayManager. Em uma TV
+    white-label isso só funciona se o APK for instalado como priv-app
+    (/system/priv-app + allowlist em permissions XML) ou assinado com a chave do
+    sistema. Em aparelho stock/bloqueado esse recurso não estará disponível: ver
+    docs/COMPATIBILIDADE.md.
+  * WRITE_SETTINGS (special access) — precisa ser concedida pelo usuário em
+    Configurações > Apps > Acessos especiais; solicitada em runtime pela UI.
+
+  Nenhuma permissão exige rede externa: tudo opera na LAN local.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Rede local e descoberta -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Multicast (mDNS/DNS-SD) para anunciar os serviços na LAN. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <!-- Iniciar o receptor junto com o boot do aparelho. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Foreground service + tipo "connectedDevice" (mantém o receptor vivo
+         com a TV em standby de imagem/apagada). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+
+    <!-- Operações Wi-Fi Direct (WifiP2pManager) a partir do targetSdk 33+. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+
+    <!-- Necessária para operar o Wi-Fi Direct até o Android 12; no modo de
+         descoberta ATIVA também a partir do Android 13 (varredura de peers).
+         O modo PASSIVE (padrão) não dispara scan nenhum. COARSE vem junto com
+         FINE (exigência do lint e do runtime do Android). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Notificação do foreground service (exigida a partir do targetSdk 33;
+         o receptor precisa do serviço vivo para ficar disponível). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Wi-Fi Display (Miracast). signature|privileged: exige priv-app ou root. -->
+    <uses-permission
+        android:name="android.permission.CONFIGURE_WIFI_DISPLAY"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Acesso especial; concedida pela tela de Acessos especiais do sistema. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Este app também roda em box/TV sem touchscreen. -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:banner="@drawable/app_banner"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.FreeYourCast"
+        tools:targetApi="34">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Sobe o receptor quando a TV liga. -->
+        <receiver
+            android:name=".boot.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Mantém os protocolos ativos em primeiro plano. -->
+        <service
+            android:name=".receiver.ReceiverService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
+</manifest>

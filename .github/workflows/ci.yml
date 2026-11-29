@@ -1,0 +1,36 @@
+name: CI
+
+# Roda em pull request e em push para main (a branch base deste template).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verificacao:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Projeto: setup da stack Android (JDK 17 + Android SDK + Gradle wrapper).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instala o platform SDK usado pelo compileSdk
+        run: yes | sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Cache do Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Verificação configurada em docs/PROCESSO.md
+        run: sh scripts/ci.sh
