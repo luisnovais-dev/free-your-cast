@@ -46,7 +46,7 @@ mDNS. Cada um tem `TODO(docs/CONTRATO.md)` apontando o que falta.
 1. Lê a frequência do STA (`WifiInfo.frequency`) **sem disparar scan**.
 2. Converte frequência → canal (`RadioChannels`).
 3. Cria o grupo com `WifiP2pConfig.Builder().setGroupOperatingFrequency(...)`
-   (API ≥ 29) ou `setListenChannel` + `createGroup` (API < 29).
+   (minSdk 29; abaixo disso o receptor não suporta o caminho SCC).
 4. Permanece em escuta passiva. Não há `discoverPeers` no caminho de start; a descoberta ativa é ticket próprio (#6).
 
 Sem isso, num SoC de rádio único o grupo P2P opera num canal diferente do STA,

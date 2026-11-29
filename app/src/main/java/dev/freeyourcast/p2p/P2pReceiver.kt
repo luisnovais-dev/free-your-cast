@@ -34,8 +34,7 @@ import java.net.NetworkInterface
  * Fluxo:
  *  1. Ler `WifiInfo.frequency` do STA (sem disparar scan).
  *  2. Converter frequência → canal (ver [RadioChannels]).
- *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` em API ≥ 29,
- *     ou `setListenChannel` + `createGroup` em API mais antigas.
+ *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` (minSdk 29).
  *  4. Ficar em escuta passiva: **nenhum `discoverPeers`** — quem conecta é o
  *     remetente. A descoberta ativa, quando existir, é ticket próprio (#6).
  *

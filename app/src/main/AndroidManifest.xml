@@ -36,10 +36,11 @@
     <!-- Operações Wi-Fi Direct (WifiP2pManager) a partir do targetSdk 33+. -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
 
-    <!-- Necessária para operar o Wi-Fi Direct até o Android 12; no modo de
-         descoberta ATIVA também a partir do Android 13 (varredura de peers).
-         O modo PASSIVE (padrão) não dispara scan nenhum. COARSE vem junto com
-         FINE (exigência do lint e do runtime do Android). -->
+    <!-- Necessária para operar o Wi-Fi Direct até o Android 12. A partir do
+         Android 13 o app não a pede no start: a leitura de scanResults/BSSID
+         (frequência do STA) depende dela, então a permissão segue declarada
+         sem maxSdkVersion. A varredura temporária (#6) a pede só na ação do
+         usuário. COARSE vem junto com FINE (exigência do lint e do runtime). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 

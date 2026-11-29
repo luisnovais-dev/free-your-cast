@@ -2,6 +2,7 @@ package dev.freeyourcast.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,7 +86,14 @@ class ConfigRepository private constructor(context: Context) {
      * Lido pelo [ListenChannelParser]: aceita String (gravada pela UI) e Int; nunca `getInt` direto.
      */
     var p2pListenChannel: Int
-        get() = ListenChannelParser.parse(prefs.all[KEY_P2P_LISTEN_CHANNEL])
+        get() {
+            val raw = prefs.all[KEY_P2P_LISTEN_CHANNEL]
+            val channel = ListenChannelParser.parse(raw)
+            if (raw != null && channel == CHANNEL_FOLLOW_STA && raw.toString().trim() != "0") {
+                Log.w(TAG, "canal de escuta inválido ($raw); seguindo o canal do STA")
+            }
+            return channel
+        }
         set(value) = prefs.edit().putString(KEY_P2P_LISTEN_CHANNEL, value.toString()).apply()
 
     // ---------------------------------------------------------------- Protocolos
@@ -117,6 +125,7 @@ class ConfigRepository private constructor(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_ADVERTISE_MDNS, value).apply()
 
     companion object {
+        private const val TAG = "ConfigRepository"
         const val PREFS_NAME = "receiver_config"
 
         const val KEY_WIFI_P2P_ENABLE = "wifiP2PEnable"
