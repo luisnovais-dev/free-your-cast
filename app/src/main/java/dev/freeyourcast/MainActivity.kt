@@ -1,6 +1,7 @@
 package dev.freeyourcast
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -10,7 +11,6 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -25,6 +25,7 @@ import dev.freeyourcast.concurrent.LocalAdb
 import dev.freeyourcast.concurrent.PackageState
 import dev.freeyourcast.concurrent.PackageStates
 import dev.freeyourcast.config.ConfigRepository
+import dev.freeyourcast.ui.ConfirmReceiverActivity
 import java.io.File
 import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
@@ -102,6 +103,15 @@ class MainActivity : AppCompatActivity() {
  */
 class SettingsFragment : PreferenceFragmentCompat() {
 
+    private var pendingReceiverPref: SwitchPreferenceCompat? = null
+
+    private val confirmLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) pendingReceiverPref?.isChecked = true
+        pendingReceiverPref = null
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.sharedPreferencesName = ConfigRepository.PREFS_NAME
         setPreferencesFromResource(R.xml.preferences, rootKey)
@@ -135,14 +145,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
         findPreference<SwitchPreferenceCompat>(ConfigRepository.KEY_CONCURRENT_RECEIVER)?.setOnPreferenceChangeListener { pref, newValue ->
             if (newValue == true) {
-                AlertDialog.Builder(requireContext())
-                    .setTitle(R.string.pref_concurrent_confirm_title)
-                    .setMessage(R.string.pref_concurrent_confirm_message)
-                    .setPositiveButton(R.string.pref_concurrent_confirm_yes) { _, _ ->
-                        (pref as SwitchPreferenceCompat).isChecked = true
-                    }
-                    .setNegativeButton(R.string.pref_concurrent_confirm_no, null)
-                    .show()
+                // Ligar pede confirmação na tela própria; o seletor só liga se ela devolver "Ativar".
+                pendingReceiverPref = pref as SwitchPreferenceCompat
+                confirmLauncher.launch(Intent(requireContext(), ConfirmReceiverActivity::class.java))
                 false
             } else {
                 true

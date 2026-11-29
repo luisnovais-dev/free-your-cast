@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Confirmação de Receptor deste app (issue #18). Mesmo vocabulário das telas de configuração:
+  título do cabeçalho, linhas em cartão com foco de contorno (bg_card), texto em cinza.
+  Foco inicial em "Manter o fabricante": a opção segura é a padrão.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/fyc_bg"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/screen_margin_h"
+    android:paddingEnd="@dimen/screen_margin_h"
+    android:paddingTop="@dimen/screen_margin_v"
+    android:paddingBottom="@dimen/screen_margin_v">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/row_gap"
+        android:text="@string/confirm_receiver_title"
+        android:textColor="@color/fyc_text"
+        android:textSize="@dimen/header_title"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/row_padding_v"
+        android:text="@string/confirm_receiver_body"
+        android:textColor="@color/fyc_muted"
+        android:textSize="@dimen/row_value" />
+
+    <LinearLayout
+        android:id="@+id/option_confirm"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/row_gap"
+        android:background="@drawable/bg_card"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/row_padding_h"
+        android:paddingEnd="@dimen/row_padding_h"
+        android:paddingTop="@dimen/row_padding_v"
+        android:paddingBottom="@dimen/row_padding_v">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/confirm_receiver_yes"
+            android:textColor="@color/fyc_text"
+            android:textSize="@dimen/row_label" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/confirm_receiver_yes_detail"
+            android:textColor="@color/fyc_muted"
+            android:textSize="@dimen/row_value" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/option_cancel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_card"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/row_padding_h"
+        android:paddingEnd="@dimen/row_padding_h"
+        android:paddingTop="@dimen/row_padding_v"
+        android:paddingBottom="@dimen/row_padding_v">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/confirm_receiver_no"
+            android:textColor="@color/fyc_text"
+            android:textSize="@dimen/row_label" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/confirm_receiver_no_detail"
+            android:textColor="@color/fyc_muted"
+            android:textSize="@dimen/row_value" />
+    </LinearLayout>
+</LinearLayout>
