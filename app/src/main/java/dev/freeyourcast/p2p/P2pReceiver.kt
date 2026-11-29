@@ -1,7 +1,6 @@
 package dev.freeyourcast.p2p
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,7 +14,6 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.freeyourcast.config.ConfigRepository
-import dev.freeyourcast.config.DiscoveryMode
 import dev.freeyourcast.receiver.ReceiverRuntime
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -38,8 +36,8 @@ import java.net.NetworkInterface
  *  2. Converter frequência → canal (ver [RadioChannels]).
  *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` em API ≥ 29,
  *     ou `setListenChannel` + `createGroup` em API mais antigas.
- *  4. Ficar em escuta passiva: **nenhum `discoverPeers` por padrão** — quem
- *     conecta é o remetente. Scan ativo só no modo [DiscoveryMode.ACTIVE].
+ *  4. Ficar em escuta passiva: **nenhum `discoverPeers`** — quem conecta é o
+ *     remetente. A descoberta ativa, quando existir, é ticket próprio (#6).
  *
  * TODO(docs/CONTRATO.md): comportamento exato a replicar (nome do grupo,
  * passphrase, timeout de inatividade, serviço de provisionamento) está no
@@ -132,7 +130,6 @@ class P2pReceiver(
         }
         publish { it.copy(running = true, lastError = null) }
         createGroup()
-        if (config.discoveryMode == DiscoveryMode.ACTIVE) discoverPeers()
     }
 
     fun stop() {
@@ -288,21 +285,6 @@ class P2pReceiver(
             }
             override fun onFailure(reason: Int) {
                 Log.w(TAG, "removeGroup falhou (reason=$reason)")
-            }
-        })
-    }
-
-    /** Só no modo ACTIVE: varredura de peers (requer localização em versões antigas). */
-    @SuppressLint("MissingPermission")
-    private fun discoverPeers() {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
-        p2pManager.discoverPeers(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                Log.i(TAG, "descoberta de peers iniciada (modo ACTIVE)")
-            }
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "discoverPeers falhou (reason=$reason)")
             }
         })
     }

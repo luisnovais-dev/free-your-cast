@@ -12,11 +12,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
-import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import dev.freeyourcast.config.ConfigRepository
-import dev.freeyourcast.config.DiscoveryMode
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
 import dev.freeyourcast.receiver.ReceiverService
@@ -66,11 +64,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Operações Wi-Fi Direct exigem NEARBY_WIFI_DEVICES a partir do Android 13.
             wanted += Manifest.permission.NEARBY_WIFI_DEVICES
-            // Localização só quando a descoberta ativa varre peers (modo PASSIVE
-            // não dispara scan nenhum e não usa localização).
-            if (config.discoveryMode == DiscoveryMode.ACTIVE) {
-                wanted += Manifest.permission.ACCESS_FINE_LOCATION
-            }
+            // Sem localização: o modo de descoberta é sempre passivo (sem varredura).
         } else {
             // Até o Android 12 o Wi-Fi Direct exige localização para operar.
             wanted += Manifest.permission.ACCESS_FINE_LOCATION
@@ -98,10 +92,6 @@ class SettingsFragment : PreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.sharedPreferencesName = ConfigRepository.PREFS_NAME
         setPreferencesFromResource(R.xml.preferences, rootKey)
-
-        // Lista: mostra a opção selecionada no resumo.
-        findPreference<ListPreference>(ConfigRepository.KEY_DISCOVERY_MODE)
-            ?.summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
 
         // Canal de escuta: só aceita número válido (0 = seguir o canal do STA).
         findPreference<EditTextPreference>(ConfigRepository.KEY_P2P_LISTEN_CHANNEL)

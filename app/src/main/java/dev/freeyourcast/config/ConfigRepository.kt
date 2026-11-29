@@ -18,12 +18,11 @@ import kotlinx.coroutines.flow.asSharedFlow
  *   tempos. Exige localização concedida em versões antigas do Android.
  */
 enum class DiscoveryMode {
-    PASSIVE,
-    ACTIVE;
+    PASSIVE;
 
     companion object {
-        fun fromRaw(raw: String?): DiscoveryMode =
-            entries.firstOrNull { it.name == raw } ?: PASSIVE
+        /** A descoberta ativa não é mais um modo persistido: qualquer valor salvo volta a passivo. */
+        fun fromRaw(@Suppress("UNUSED_PARAMETER") raw: String?): DiscoveryMode = PASSIVE
     }
 }
 
@@ -61,6 +60,8 @@ class ConfigRepository private constructor(context: Context) {
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(changeListener)
+        // Versões anteriores gravavam o modo ativo; ele nunca volta sozinho.
+        if (prefs.contains(KEY_DISCOVERY_MODE)) prefs.edit().remove(KEY_DISCOVERY_MODE).apply()
     }
 
     /** Registro manual (o serviço registra/desregistra junto com o ciclo de vida). */
@@ -88,9 +89,6 @@ class ConfigRepository private constructor(context: Context) {
         get() = ListenChannelParser.parse(prefs.all[KEY_P2P_LISTEN_CHANNEL])
         set(value) = prefs.edit().putString(KEY_P2P_LISTEN_CHANNEL, value.toString()).apply()
 
-    var discoveryMode: DiscoveryMode
-        get() = DiscoveryMode.fromRaw(prefs.getString(KEY_DISCOVERY_MODE, DiscoveryMode.PASSIVE.name))
-        set(value) = prefs.edit().putString(KEY_DISCOVERY_MODE, value.name).apply()
 
     // ---------------------------------------------------------------- Protocolos
 

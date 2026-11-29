@@ -41,16 +41,6 @@
     <string name="pref_advertise_mdns_title">Anunciar serviços via mDNS</string>
     <string name="pref_advertise_mdns_summary">Publica os serviços do receptor na rede local para os apps acharem o aparelho.</string>
 
-    <string name="pref_discovery_mode_title">Modo de descoberta</string>
-    <string name="pref_discovery_mode_summary">Passiva = sem varredura de rádio. Ativa = varre peers periodicamente.</string>
-    <string-array name="discovery_mode_entries">
-        <item>Passiva (recomendado)</item>
-        <item>Ativa</item>
-    </string-array>
-    <string-array name="discovery_mode_values">
-        <item>PASSIVE</item>
-        <item>ACTIVE</item>
-    </string-array>
 
     <string name="pref_channel_invalid">Canal inválido: %1$d</string>
 

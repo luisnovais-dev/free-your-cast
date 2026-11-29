@@ -97,7 +97,6 @@ class ReceiverService : Service() {
         when (key) {
             ConfigRepository.KEY_WIFI_P2P_ENABLE,
             ConfigRepository.KEY_P2P_LISTEN_CHANNEL,
-            ConfigRepository.KEY_DISCOVERY_MODE,
             -> p2p?.applyConfiguration()
 
             ConfigRepository.KEY_SUPPORT_MIRACAST,
