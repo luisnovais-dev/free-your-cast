@@ -110,13 +110,6 @@ class ConcurrentDomainTest {
     }
 
     @Test
-    fun `modo padrao e fabricante e modo desconhecido cai no padrao`() {
-        assertEquals(ReceiverMode.FABRICANTE, ReceiverMode.fromRaw(null))
-        assertEquals(ReceiverMode.FABRICANTE, ReceiverMode.fromRaw("qualquer"))
-        assertEquals(ReceiverMode.RECEPTOR_DESTE_APP, ReceiverMode.fromRaw("RECEPTOR_DESTE_APP"))
-    }
-
-    @Test
     fun `backoff de reaplicacao dobra e para em 60 s`() {
         assertEquals(2_000L, EnforcementPolicy.retryDelayMs(0))
         assertEquals(4_000L, EnforcementPolicy.retryDelayMs(1))

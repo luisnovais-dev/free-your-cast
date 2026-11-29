@@ -15,7 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
-import androidx.preference.ListPreference
+import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
@@ -24,7 +24,6 @@ import dev.freeyourcast.concurrent.ConcurrentReceivers
 import dev.freeyourcast.concurrent.LocalAdb
 import dev.freeyourcast.concurrent.PackageState
 import dev.freeyourcast.concurrent.PackageStates
-import dev.freeyourcast.concurrent.ReceiverMode
 import dev.freeyourcast.config.ConfigRepository
 import java.io.File
 import dev.freeyourcast.p2p.GroupCredentials
@@ -134,13 +133,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 },
             )
         }
-        findPreference<ListPreference>(ConfigRepository.KEY_CONCURRENT_MODE)?.setOnPreferenceChangeListener { pref, newValue ->
-            if (newValue == ReceiverMode.RECEPTOR_DESTE_APP.name) {
+        findPreference<SwitchPreferenceCompat>(ConfigRepository.KEY_CONCURRENT_RECEIVER)?.setOnPreferenceChangeListener { pref, newValue ->
+            if (newValue == true) {
                 AlertDialog.Builder(requireContext())
                     .setTitle(R.string.pref_concurrent_confirm_title)
                     .setMessage(R.string.pref_concurrent_confirm_message)
                     .setPositiveButton(R.string.pref_concurrent_confirm_yes) { _, _ ->
-                        (pref as ListPreference).value = newValue as String
+                        (pref as SwitchPreferenceCompat).isChecked = true
                     }
                     .setNegativeButton(R.string.pref_concurrent_confirm_no, null)
                     .show()

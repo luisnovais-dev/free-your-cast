@@ -59,10 +59,6 @@ internal enum class ReceiverMode {
     FABRICANTE,
     RECEPTOR_DESTE_APP;
 
-    companion object {
-        fun fromRaw(raw: String?): ReceiverMode =
-            entries.firstOrNull { it.name == raw } ?: FABRICANTE
-    }
 }
 
 internal sealed interface EnforcementAction {

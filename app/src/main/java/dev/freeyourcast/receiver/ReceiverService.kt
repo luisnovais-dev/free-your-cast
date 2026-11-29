@@ -81,7 +81,9 @@ class ReceiverService : Service() {
         startEnabledProtocols()
         enforcer = ConcurrentEnforcer(
             shell = LocalAdb(File(filesDir, "adb")),
-            modeProvider = { ReceiverMode.fromRaw(config.concurrentModeRaw) },
+            modeProvider = {
+                if (config.concurrentReceiver) ReceiverMode.RECEPTOR_DESTE_APP else ReceiverMode.FABRICANTE
+            },
             audit = { appendAudit(it) },
             executor = concurrentExecutor,
         ).also { it.start() }
@@ -133,7 +135,7 @@ class ReceiverService : Service() {
             ConfigRepository.KEY_P2P_LISTEN_CHANNEL,
             -> p2p?.applyConfiguration()
 
-            ConfigRepository.KEY_CONCURRENT_MODE -> enforcer?.requestNow()
+            ConfigRepository.KEY_CONCURRENT_RECEIVER -> enforcer?.requestNow()
 
             ConfigRepository.KEY_SUPPORT_MIRACAST,
             ConfigRepository.KEY_SUPPORT_AIRPLAY,
