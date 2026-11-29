@@ -224,16 +224,53 @@ class GroupStateMachineTest {
     // ------------------------------------------------ operação sem retorno (B2)
 
     @Test
-    fun `operacao sem retorno e descartada pelo watchdog e a geracao muda (B2)`() {
+    fun `watchdog de criacao reenfileira sem trocar a geracao e aceita sucesso tardio (B2, N-G)`() {
         val m = GroupStateMachine().apply { start() }
-        val before = m.reevaluate(2412)
-        assertTrue(before.contains(GroupEffect.ScheduleRetry(30_000L)))
-        val oldGen = m.generation
+        m.reevaluate(2412)
+        val gen = m.generation
         val after = m.retryFired(2412)
-        assertTrue(m.generation != oldGen)
+        assertEquals(gen, m.generation)
         assertTrue(after.any { it is GroupEffect.CreateGroup })
-        // callback tardio da criação antiga não pode mexer no estado novo
-        assertEquals(emptyList<GroupEffect>(), m.onCreateSucceeded(oldGen, 2412))
+        m.onCreateSucceeded(gen, 2412)
+        assertEquals(2412, m.ownFrequencyMhz)
+    }
+
+    @Test
+    fun `watchdog de remocao troca a geracao e invalida a frequencia do grupo (N-F)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        m.reevaluate(2437)
+        m.retryFired(2437)
+        assertTrue(m.generation != gen)
+        assertEquals(null, m.ownFrequencyMhz)
+    }
+
+    @Test
+    fun `remocao pulada por grupo alheio nao reavalia com grupo proprio (N-E)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        m.reevaluate(2437)
+        val effects = m.onRemoveSkipped(gen)
+        assertTrue(effects.contains(GroupEffect.ScheduleRetry(60_000L)))
+        assertEquals(null, m.ownFrequencyMhz)
+    }
+
+    @Test
+    fun `desligar descarta criacao em voo e o sucesso tardio e ignorado (N-H)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.forgetOwnGroup()
+        assertEquals(emptyList<GroupEffect>(), m.onCreateSucceeded(gen, 2412))
+    }
+
+    @Test
+    fun `BUSY arma prazo para a leitura do grupo (N-I)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        val effects = m.onCreateFailed(gen, busyCode, busy = true)
+        assertTrue(effects.contains(GroupEffect.ScheduleRetry(30_000L)))
     }
 
     @Test

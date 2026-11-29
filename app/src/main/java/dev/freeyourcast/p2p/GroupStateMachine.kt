@@ -70,7 +70,12 @@ internal class GroupStateMachine {
 
     /** O grupo próprio deixou de existir por motivo externo (modo desligado, conexão encerrada). */
     fun forgetOwnGroup(): List<GroupEffect> {
+        // Nova geração: um sucesso de criação que chegar depois é descartado (N-H).
+        generation++
         ownFrequencyMhz = null
+        createInFlight = false
+        removeInFlight = false
+        pendingFrequencyMhz = null
         return cancelRetry()
     }
 
@@ -92,15 +97,24 @@ internal class GroupStateMachine {
     /** Timer de nova leitura disparou: avança o backoff e reavalia. */
     fun retryFired(desired: Int?): List<GroupEffect> {
         retryScheduled = false
-        if (createInFlight || removeInFlight) {
-            // Watchdog (B2): a operação não voltou no prazo. Descarta o callback tardio
-            // trocando a geração e libera o estado para reavaliar.
-            generation++
-            createInFlight = false
-            removeInFlight = false
-            pendingFrequencyMhz = null
-        } else {
-            waitAttempt++
+        when {
+            removeInFlight -> {
+                // Watchdog de remoção (B2): o grupo pode ter saído ou não. Troca a geração para
+                // descartar o callback tardio e esquece a frequência (N-F): a próxima decisão
+                // cria, BUSY confirma o grupo e ele é removido e recriado.
+                generation++
+                removeInFlight = false
+                createInFlight = false
+                pendingFrequencyMhz = null
+                ownFrequencyMhz = null
+            }
+            createInFlight -> {
+                // Watchdog de criação (B2): libera o estado, mas mantém a geração, para que um
+                // sucesso tardio ainda seja aceito (N-G).
+                createInFlight = false
+                pendingFrequencyMhz = null
+            }
+            else -> waitAttempt++
         }
         return reevaluate(desired)
     }
@@ -123,7 +137,12 @@ internal class GroupStateMachine {
         val frequency = pendingFrequencyMhz
         pendingFrequencyMhz = null
         if (busy) {
-            return listOf(GroupEffect.CancelTimers, GroupEffect.RequestGroupInfo(generationOfCall, frequency))
+            // Prazo para a leitura do grupo (N-I): se o callback não voltar, o watchdog reavalia.
+            return listOf(
+                GroupEffect.CancelTimers,
+                GroupEffect.RequestGroupInfo(generationOfCall, frequency),
+                armWatchdog(),
+            )
         }
         waitAttempt++
         retryScheduled = true
@@ -153,7 +172,6 @@ internal class GroupStateMachine {
     /** BUSY sem grupo visível no sistema: falha transitória, tenta de novo com o backoff. */
     fun onBusyWithoutGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (retryScheduled) return emptyList()
         val delay = ChannelPolicy.retryDelayMs(waitAttempt)
         waitAttempt++
         retryScheduled = true
@@ -172,7 +190,6 @@ internal class GroupStateMachine {
      */
     fun onOtherGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (retryScheduled) return emptyList()
         retryScheduled = true
         return listOf(
             GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"),
@@ -187,6 +204,17 @@ internal class GroupStateMachine {
         foreignRetried = true
         removeInFlight = true
         return listOf(GroupEffect.RemoveGroup(generationOfCall), armWatchdog())
+    }
+
+    /**
+     * A remoção foi pulada porque o grupo do sistema não é nosso (N-E). Não removemos o grupo
+     * alheio: esperamos e tentamos de novo na cadência de 60 s, sem assumir grupo próprio.
+     */
+    fun onRemoveSkipped(generationOfCall: Int): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        removeInFlight = false
+        ownFrequencyMhz = null
+        return onOtherGroup(generationOfCall)
     }
 
     /**
