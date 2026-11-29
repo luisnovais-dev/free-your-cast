@@ -83,9 +83,10 @@ class ConfigRepository private constructor(context: Context) {
      * Canal de escuta do grupo. 0 = automático (segue o canal do STA — SCC).
      * Qualquer valor fixo é convertido em frequência antes de criar o grupo.
      */
+    /** Lido pelo parser: aceita String (gravada pela UI) e Int (versões antigas). Nunca getInt direto. */
     var p2pListenChannel: Int
-        get() = prefs.getInt(KEY_P2P_LISTEN_CHANNEL, CHANNEL_FOLLOW_STA)
-        set(value) = prefs.edit().putInt(KEY_P2P_LISTEN_CHANNEL, value).apply()
+        get() = ListenChannelParser.parse(prefs.all[KEY_P2P_LISTEN_CHANNEL])
+        set(value) = prefs.edit().putString(KEY_P2P_LISTEN_CHANNEL, value.toString()).apply()
 
     var discoveryMode: DiscoveryMode
         get() = DiscoveryMode.fromRaw(prefs.getString(KEY_DISCOVERY_MODE, DiscoveryMode.PASSIVE.name))
