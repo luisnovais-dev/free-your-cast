@@ -181,12 +181,42 @@ class GroupStateMachineTest {
     }
 
     @Test
-    fun `grupo proprio visto no BUSY fixa a frequencia e nao recria sem motivo`() {
+    fun `BUSY com grupo proprio nao adota a frequencia pedida sem confirmar (N1)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode, busy = true)
-        assertEquals(emptyList<GroupEffect>(), m.onOwnGroupSeen(gen, 2412, desired = 2412))
+        val effects = m.onOwnGroupSeen(gen, desired = 2412)
+        assertEquals(null, m.ownFrequencyMhz)
+        assertTrue(effects.contains(GroupEffect.ScheduleRetry(60_000L)))
+    }
+
+    @Test
+    fun `remocao que falha mantem a frequencia do grupo e agenda nova tentativa (N1)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        m.reevaluate(2437)
+        val effects = m.onRemoveDone(gen, desired = 2437, success = false)
         assertEquals(2412, m.ownFrequencyMhz)
+        assertTrue(effects.any { it is GroupEffect.ScheduleRetry })
+    }
+
+    // ------------------------------------------------ BUSY sem grupo, sem ambiente (N2, N4)
+
+    @Test
+    fun `BUSY sem grupo visivel tenta de novo em 2 s, como falha transitoria (N2)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, busyCode, busy = true)
+        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.onBusyWithoutGroup(gen))
+    }
+
+    @Test
+    fun `ambiente indisponivel cancela a leitura pendente e a proxima volta a agendar (N4)`() {
+        val m = GroupStateMachine().apply { start() }
+        m.reevaluate(null)
+        assertEquals(listOf(GroupEffect.CancelTimers), m.onUnavailable())
+        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.reevaluate(null))
     }
 
     @Test
@@ -197,7 +227,8 @@ class GroupStateMachineTest {
         assertEquals(listOf(GroupEffect.RemoveGroup(gen)), m.onForeignGroup(gen, alreadyRetried = false))
         m.onRemoveDone(gen, desired = 2412)
         val second = m.onForeignGroup(gen, alreadyRetried = true)
-        assertTrue(second.single() is GroupEffect.Publish)
+        assertTrue(second.contains(GroupEffect.ScheduleRetry(60_000L)))
+        assertTrue(second.none { it is GroupEffect.RemoveGroup })
     }
 
     @Test

@@ -274,11 +274,13 @@ class P2pReceiver(
     private fun decide(retry: Boolean) {
         if (!running || !config.wifiP2PEnable) return
         if (channel == null) {
+            execute(machine.onUnavailable())
             publish { it.copy(lastError = "canal Wi-Fi Direct indisponível") }
             return
         }
         if (!hasP2pPermission()) {
             Log.e(TAG, "permissão Wi-Fi Direct ausente; grupo não criado")
+            execute(machine.onUnavailable())
             publish { it.copy(lastError = "permissão Wi-Fi Direct ausente") }
             return
         }
@@ -358,24 +360,20 @@ class P2pReceiver(
      */
     @Suppress("MissingPermission") // permissão checada em decide() antes da chamada
     private fun requestGroupInfo(effect: GroupEffect.RequestGroupInfo) {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
+        val ch = channel
+        if (ch == null || !hasP2pPermission()) {
+            execute(machine.onUnavailable())
+            return
+        }
         p2pManager.requestGroupInfo(ch) { group ->
+            if (effect.generation != machine.generation) return@requestGroupInfo
             val name = group?.networkName
-            val ours = name == groupCredentials.networkName
+            val ours = group != null && name == groupCredentials.networkName
             val foreign = group != null && !ours && OWN_GROUP_SSID.matches(name ?: "")
             when {
                 ours -> {
                     publish { it.copy(groupActive = true, lastError = null) }
-                    if (effect.generation == machine.generation) {
-                        execute(
-                            machine.onOwnGroupSeen(
-                                effect.generation,
-                                effect.frequencyMhz,
-                                desiredFrequency(),
-                            ),
-                        )
-                    }
+                    execute(machine.onOwnGroupSeen(effect.generation, desiredFrequency()))
                 }
 
                 foreign -> {
@@ -383,12 +381,12 @@ class P2pReceiver(
                     execute(machine.onForeignGroup(effect.generation, alreadyRetried = false))
                 }
 
+                group == null -> execute(machine.onBusyWithoutGroup(effect.generation))
+
                 else -> {
                     // Grupo alheio (ex.: do fabricante) ocupa o lugar: não removemos, tentamos de novo depois.
-                    if (effect.generation == machine.generation) {
-                        execute(machine.onOtherGroup(effect.generation))
-                    }
-                    publish { it.copy(groupActive = group != null) }
+                    publish { it.copy(groupActive = true) }
+                    execute(machine.onOtherGroup(effect.generation))
                 }
             }
         }
@@ -398,18 +396,18 @@ class P2pReceiver(
     private fun removeThenDecide(generation: Int) {
         val ch = channel
         if (ch == null || !hasP2pPermission()) {
-            execute(machine.onRemoveDone(generation, desiredFrequency()))
+            execute(machine.onUnavailable())
             return
         }
         p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 Log.i(TAG, "grupo removido para reavaliar o canal")
-                execute(machine.onRemoveDone(generation, desiredFrequency()))
+                execute(machine.onRemoveDone(generation, desiredFrequency(), success = true))
             }
 
             override fun onFailure(reason: Int) {
                 Log.w(TAG, "removeGroup falhou (reason=$reason)")
-                execute(machine.onRemoveDone(generation, desiredFrequency()))
+                execute(machine.onRemoveDone(generation, desiredFrequency(), success = false))
             }
         })
     }

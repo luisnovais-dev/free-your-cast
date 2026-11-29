@@ -121,12 +121,28 @@ internal class GroupStateMachine {
         )
     }
 
-    /** O sistema tem um grupo com as nossas credenciais: registra a frequência se faltar. */
-    fun onOwnGroupSeen(generationOfCall: Int, frequencyMhz: Int?, desired: Int?): List<GroupEffect> {
+    /**
+     * BUSY e o grupo no sistema tem as nossas credenciais. Se a frequência própria é
+     * conhecida, reavalia. Se não é, não chuta a frequência pedida: espera.
+     */
+    fun onOwnGroupSeen(generationOfCall: Int, desired: Int?): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (ownFrequencyMhz == null && frequencyMhz != null) ownFrequencyMhz = frequencyMhz
+        if (ownFrequencyMhz == null) return onOtherGroup(generationOfCall)
         return reevaluate(desired)
     }
+
+    /** BUSY sem grupo visível no sistema: falha transitória, tenta de novo com o backoff. */
+    fun onBusyWithoutGroup(generationOfCall: Int): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        if (retryScheduled) return emptyList()
+        val delay = ChannelPolicy.retryDelayMs(waitAttempt)
+        waitAttempt++
+        retryScheduled = true
+        return listOf(GroupEffect.ScheduleRetry(delay))
+    }
+
+    /** Sem canal ou sem permissão: não há o que tentar agora. Cancela a leitura pendente. */
+    fun onUnavailable(): List<GroupEffect> = cancelRetry()
 
     /**
      * BUSY e o grupo no sistema não é nosso nem de outro processo deste app (ex.: o do
@@ -145,17 +161,28 @@ internal class GroupStateMachine {
     /** O sistema tem um grupo de outro processo deste app. Remove uma vez; depois, só informa. */
     fun onForeignGroup(generationOfCall: Int, alreadyRetried: Boolean): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (alreadyRetried || foreignRetried) {
-            return listOf(GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"))
-        }
+        if (alreadyRetried || foreignRetried) return onOtherGroup(generationOfCall)
         foreignRetried = true
         removeInFlight = true
         return listOf(GroupEffect.RemoveGroup(generationOfCall))
     }
 
-    fun onRemoveDone(generationOfCall: Int, desired: Int?): List<GroupEffect> {
+    /**
+     * Fim da remoção. Com sucesso, o grupo próprio não existe mais e a reavaliação decide
+     * com a frequência atual. Com falha, o grupo pode continuar no ar na frequência antiga:
+     * a frequência é mantida e a remoção é tentada de novo com backoff.
+     */
+    fun onRemoveDone(generationOfCall: Int, desired: Int?, success: Boolean = true): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
         removeInFlight = false
+        if (!success) {
+            waitAttempt++
+            retryScheduled = true
+            return listOf(
+                GroupEffect.Publish("removeGroup falhou"),
+                GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)),
+            )
+        }
         ownFrequencyMhz = null
         return reevaluate(desired)
     }
