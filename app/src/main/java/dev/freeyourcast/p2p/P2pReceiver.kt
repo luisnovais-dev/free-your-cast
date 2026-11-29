@@ -283,7 +283,7 @@ class P2pReceiver(
             return
         }
         val desired = desiredFrequency()
-        Log.i(TAG, "decisão: retry=$retry desired=$desired")
+        Log.d(TAG, "decisão: retry=$retry desired=$desired")
         execute(if (retry) machine.retryFired(desired) else machine.reevaluate(desired))
     }
 
