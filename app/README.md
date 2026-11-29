@@ -82,3 +82,12 @@ esse caminho não existe: ver `docs/COMPATIBILIDADE.md`.
 
 O que cada protocolo deve fazer está em [`docs/CONTRATO.md`](../docs/CONTRATO.md);
 as limitações de rádio, em [`docs/COMPATIBILIDADE.md`](../docs/COMPATIBILIDADE.md).
+
+## Receptores concorrentes (issue #18)
+
+- `concurrent/ConcurrentDomain.kt`: lista versionada dos pacotes do fabricante, comandos ADB
+  validados contra a lista, estado dos pacotes, modos e política de reaplicação.
+- `concurrent/ConcurrentEnforcer.kt`: reaplica o modo em executor de fundo, com backoff.
+- `concurrent/LocalAdb.kt`: cliente dadb 1.2.10 ao adbd local (`127.0.0.1:5555`).
+- Testes: `ConcurrentDomainTest` e `ConcurrentEnforcerTest`.
+
