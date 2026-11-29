@@ -10,12 +10,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 /**
  * Modo de descoberta de peers Wi-Fi Direct.
  *
- * PASSIVE (padrão): o grupo é criado no canal do STA e o receptor fica em
+ * Único modo: PASSIVE. O grupo é criado no canal do STA e o receptor fica em
  *   escuta passiva. Nenhum scan de peers é disparado — o remetente é quem
- *   inicia a conexão, então o scan ativo só desperdiça rádio e pode derrubar
- *   a associação do STA em SoCs de rádio único.
- * ACTIVE: além do grupo, o receptor dispara descoberta de peers de tempos em
- *   tempos. Exige localização concedida em versões antigas do Android.
+ *   inicia a conexão, então o scan só desperdiça rádio e pode derrubar a
+ *   associação do STA em SoCs de rádio único. A descoberta ativa temporária é
+ *   ticket próprio (#6), e não é um modo persistido.
  */
 enum class DiscoveryMode {
     PASSIVE;
@@ -83,12 +82,11 @@ class ConfigRepository private constructor(context: Context) {
     /**
      * Canal de escuta do grupo. 0 = automático (segue o canal do STA — SCC).
      * Qualquer valor fixo é convertido em frequência antes de criar o grupo.
+     * Lido pelo [ListenChannelParser]: aceita String (gravada pela UI) e Int; nunca `getInt` direto.
      */
-    /** Lido pelo parser: aceita String (gravada pela UI) e Int (versões antigas). Nunca getInt direto. */
     var p2pListenChannel: Int
         get() = ListenChannelParser.parse(prefs.all[KEY_P2P_LISTEN_CHANNEL])
         set(value) = prefs.edit().putString(KEY_P2P_LISTEN_CHANNEL, value.toString()).apply()
-
 
     // ---------------------------------------------------------------- Protocolos
 
