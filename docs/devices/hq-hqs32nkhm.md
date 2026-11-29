@@ -34,8 +34,7 @@ adb shell getprop ro.build.version.release # 14
 adb shell getprop ro.build.version.sdk     # 34
 ```
 
-Factory menu also reports `WIFI: ATBM6032X`, `FLASH 8G`, `MEMORY ddr3_512X2MB`, Ethernet MAC
-`84:93:ec:6d:8d:10`, `BOOT TIMES 21`, CPU temp ~77 °C.
+Factory menu also reports `WIFI: ATBM6032X`, `FLASH 8G`, `MEMORY ddr3_512X2MB`, `BOOT TIMES 21`, CPU temp ~77 °C.
 
 ## Radio behaviour
 

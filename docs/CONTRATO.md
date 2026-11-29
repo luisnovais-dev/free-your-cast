@@ -197,7 +197,7 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver.discoverPeers` (só ACTIVE) + `config.discoveryMode` | concreto |
 | C-05 auto-recuperação sem reiniciar | `p2p/P2pReceiver.handleConnectionChanged` (recria grupo) | concreto |
 | C-06 acompanhar troca de canal do STA | `p2p/P2pReceiver.resolveOperatingFrequencyMhz` (a validar: listener de troca) | parcial |
-| C-07 sem descoberta ativa sem ação+aviso | `config.discoveryMode` + `MainActivity` (aviso) | parcial |
+| C-07 sem descoberta ativa sem ação+aviso | modo ativo removido da configuração; varredura temporária com aviso em #6 | parcial |
 | C-08 reassociação ~3 s | `p2p/P2pReceiver.handleConnectionChanged` + hw | hw |
 | C-09 configs editáveis e persistidas | `config/ConfigRepository` + `MainActivity` + `res/xml/preferences.xml` | concreto |
 | C-10 padrão ligado, sem onboarding | `config/ConfigRepository` (defaults `true`) | concreto |
@@ -213,7 +213,7 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-20 DLNA SSDP/SOAP | `dlna/DlnaRenderer` | stub |
 | C-21 nenhum dado fora da LAN | arquitetura (stubs sem rede externa) + captura | hw |
 | C-22 falha de um endpoint não derruba os demais | `protocol/Protocol` + `receiver/ReceiverService` | parcial |
-| C-23 só permissões necessárias | `AndroidManifest.xml` + `MainActivity` (gating) | concreto |
+| C-23 só permissões necessárias | `AndroidManifest.xml` + `MainActivity` (localização só em Android 12 ou inferior; na varredura temporária, #6) | concreto |
 | C-24 boot → receptor em <60 s | `boot/BootReceiver` | concreto |
 | C-25 foreground service visível | `receiver/ReceiverService` | concreto |
 | C-26 force-stop limpo | ciclo de vida do serviço | parcial |

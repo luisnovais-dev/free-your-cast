@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "dev.freeyourcast"
-        // 24 cobre TVs white-label antigas; a criação de grupo com frequência
-        // explícita (Wi-Fi Direct) exige API 29 e tem fallback abaixo disso.
+        // 29: a criação de grupo com frequência explícita (WifiP2pConfig.Builder)
+        // exige API 29. Abaixo disso não há caminho de SCC, então não suportamos.
         minSdk = 29
         targetSdk = 34
         versionCode = 1

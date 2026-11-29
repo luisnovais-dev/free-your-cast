@@ -47,24 +47,29 @@ mDNS. Cada um tem `TODO(docs/CONTRATO.md)` apontando o que falta.
 2. Converte frequência → canal (`RadioChannels`).
 3. Cria o grupo com `WifiP2pConfig.Builder().setGroupOperatingFrequency(...)`
    (API ≥ 29) ou `setListenChannel` + `createGroup` (API < 29).
-4. Permanece em escuta passiva; `discoverPeers` só no modo `discoveryMode=ACTIVE`.
+4. Permanece em escuta passiva. Não há `discoverPeers` no caminho de start; a descoberta ativa é ticket próprio (#6).
 
 Sem isso, num SoC de rádio único o grupo P2P opera num canal diferente do STA,
 o driver salta entre canais (MCC) e a conexão cai durante o espelhamento.
 
 ## Buildar
 
-O `gradle-wrapper.jar` **não está versionado** de propósito (só o
-`.properties`). Para gerar o wrapper localmente:
+O `gradle-wrapper.jar` está versionado no repositório, junto com o `.properties`.
+Para usar o wrapper, basta rodar `./gradlew` a partir da raiz:
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+Se o wrapper precisar ser recriado (por exemplo, para trocar a versão do Gradle):
 
 ```sh
 gradle wrapper --gradle-distribution-url=https://services.gradle.org/distributions/gradle-8.14-bin.zip
-# ou, se já tiver o Android Studio instalado, sincronizar o projeto abrirá o wrapper
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
 ```
 
-Requisitos: JDK 17, Android SDK 35 (compileSdk 35 / targetSdk 34 / minSdk 24).
+Requisitos: JDK 17, Android SDK 34 (compileSdk 34 / targetSdk 34 / minSdk 29).
 
 ## Permissões que não vêm do Play Store
 
