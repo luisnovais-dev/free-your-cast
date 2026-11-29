@@ -36,13 +36,14 @@
     <!-- Operações Wi-Fi Direct (WifiP2pManager) a partir do targetSdk 33+. -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
 
-    <!-- Necessária para operar o Wi-Fi Direct até o Android 12. A partir do
-         Android 13 o app não a pede no start: a leitura de scanResults/BSSID
-         (frequência do STA) depende dela, então a permissão segue declarada
-         sem maxSdkVersion. A varredura temporária (#6) a pede só na ação do
-         usuário. COARSE vem junto com FINE (exigência do lint e do runtime). -->
+    <!-- Pedida no start em todas as versões: a frequência do STA (WifiInfo, base
+         do SCC) só é exposta com localização concedida, inclusive no Android 13+
+         (verificado na TV, API 34). A permissão fica sem maxSdkVersion. A
+         varredura temporária (#6) não depende dela além disso. COARSE vem junto
+         com FINE (exigência do lint e do runtime). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- Notificação do foreground service (exigida a partir do targetSdk 33;
          o receptor precisa do serviço vivo para ficar disponível). -->

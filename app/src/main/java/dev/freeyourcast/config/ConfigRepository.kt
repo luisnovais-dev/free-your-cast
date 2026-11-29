@@ -3,6 +3,7 @@ package dev.freeyourcast.config
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,7 +62,7 @@ class ConfigRepository private constructor(context: Context) {
     init {
         prefs.registerOnSharedPreferenceChangeListener(changeListener)
         // Versões anteriores gravavam o modo ativo; ele nunca volta sozinho.
-        if (prefs.contains(KEY_DISCOVERY_MODE)) prefs.edit().remove(KEY_DISCOVERY_MODE).apply()
+        if (prefs.contains(KEY_DISCOVERY_MODE)) prefs.edit { remove(KEY_DISCOVERY_MODE) }
     }
 
     /** Registro manual (o serviço registra/desregistra junto com o ciclo de vida). */
@@ -78,7 +79,7 @@ class ConfigRepository private constructor(context: Context) {
     /** Liga/desliga a criação do grupo Wi-Fi Direct em escuta passiva. */
     var wifiP2PEnable: Boolean
         get() = prefs.getBoolean(KEY_WIFI_P2P_ENABLE, true)
-        set(value) = prefs.edit().putBoolean(KEY_WIFI_P2P_ENABLE, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_WIFI_P2P_ENABLE, value) }
 
     /**
      * Canal de escuta do grupo. 0 = automático (segue o canal do STA — SCC).
@@ -94,35 +95,35 @@ class ConfigRepository private constructor(context: Context) {
             }
             return channel
         }
-        set(value) = prefs.edit().putString(KEY_P2P_LISTEN_CHANNEL, value.toString()).apply()
+        set(value) = prefs.edit { putString(KEY_P2P_LISTEN_CHANNEL, value.toString()) }
 
     // ---------------------------------------------------------------- Protocolos
 
     var supportMiracast: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_MIRACAST, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_MIRACAST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_MIRACAST, value) }
 
     /** Mostra a chave (switch) de espelhamento do protocolo Miracast na UI. */
     var miracastDefaultSwitch: Boolean
         get() = prefs.getBoolean(KEY_MIRACAST_DEFAULT_SWITCH, true)
-        set(value) = prefs.edit().putBoolean(KEY_MIRACAST_DEFAULT_SWITCH, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_MIRACAST_DEFAULT_SWITCH, value) }
 
     var supportAirplay: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_AIRPLAY, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_AIRPLAY, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_AIRPLAY, value) }
 
     var supportCast: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_CAST, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_CAST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_CAST, value) }
 
     var supportDlna: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_DLNA, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_DLNA, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_DLNA, value) }
 
     /** Anuncia os serviços do receptor via mDNS/DNS-SD na LAN. */
     var advertiseMdns: Boolean
         get() = prefs.getBoolean(KEY_ADVERTISE_MDNS, true)
-        set(value) = prefs.edit().putBoolean(KEY_ADVERTISE_MDNS, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_ADVERTISE_MDNS, value) }
 
     companion object {
         private const val TAG = "ConfigRepository"

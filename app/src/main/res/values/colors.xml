@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tokens do tema escuro do mock aprovado (docs/design-system/tokens.json, tema.escuro).
+  Tema claro e automático (18h–6h) são do ticket #11; não entram aqui.
+-->
+<resources>
+    <color name="fyc_bg">#0b0f14</color>
+    <color name="fyc_card">#18212c</color>
+    <color name="fyc_text">#e6edf3</color>
+    <color name="fyc_muted">#8b98a5</color>
+    <color name="fyc_accent">#3ddc84</color>
+    <color name="fyc_on_accent">#0b1a10</color>
+</resources>

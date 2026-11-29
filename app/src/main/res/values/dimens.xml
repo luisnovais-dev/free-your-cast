@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Medidas do mock aprovado, em tokens de 1920 px (docs/design-system/tokens.json),
+  convertidas para dp pela escala 2/3 do aparelho de referência (painel 1280 px,
+  densidade 160: 1 dp = 1 px). Assim a proporção da tela fica igual à do mock.
+-->
+<resources>
+    <dimen name="screen_margin_h">64dp</dimen>
+    <dimen name="screen_margin_v">36dp</dimen>
+    <dimen name="header_title">36sp</dimen>
+    <dimen name="section_label">17sp</dimen>
+    <dimen name="row_label">28sp</dimen>
+    <dimen name="row_value">19sp</dimen>
+    <dimen name="row_radius">13dp</dimen>
+    <dimen name="row_padding_h">27dp</dimen>
+    <dimen name="row_padding_v">15dp</dimen>
+    <dimen name="row_gap">8dp</dimen>
+    <dimen name="focus_stroke">4dp</dimen>
+</resources>

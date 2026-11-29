@@ -42,10 +42,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
-                .replace(android.R.id.content, SettingsFragment())
+                .replace(R.id.settings_container, SettingsFragment())
                 .commit()
         }
 
@@ -64,11 +65,10 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Operações Wi-Fi Direct exigem NEARBY_WIFI_DEVICES a partir do Android 13.
             wanted += Manifest.permission.NEARBY_WIFI_DEVICES
-            // Sem localização: o modo de descoberta é sempre passivo (sem varredura).
-        } else {
-            // Até o Android 12 o Wi-Fi Direct exige localização para operar.
-            wanted += Manifest.permission.ACCESS_FINE_LOCATION
         }
+        // A frequência do STA (SCC, C-11) só é exposta por WifiInfo com localização
+        // concedida, em qualquer versão (verificado na TV, API 34: sem ela, "frequência desconhecida").
+        wanted += Manifest.permission.ACCESS_FINE_LOCATION
         val missing = wanted.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -96,7 +96,14 @@ class SettingsFragment : PreferenceFragmentCompat() {
         // Canal de escuta: só aceita número válido (0 = seguir o canal do STA).
         findPreference<EditTextPreference>(ConfigRepository.KEY_P2P_LISTEN_CHANNEL)
             ?.apply {
-                summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                    val value = pref.text?.trim()
+                    if (value.isNullOrEmpty() || value == "0") {
+                        getString(R.string.pref_channel_follow_sta)
+                    } else {
+                        value
+                    }
+                }
                 setOnPreferenceChangeListener { _, newValue ->
                     val channel = (newValue as? String)?.trim()?.toIntOrNull()
                         ?: ConfigRepository.CHANNEL_FOLLOW_STA

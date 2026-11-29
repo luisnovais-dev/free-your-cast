@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rótulo de seção do mock: caixa-alta, cinza, espaçamento de letra. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/title"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/row_gap"
+    android:layout_marginBottom="@dimen/row_gap"
+    android:textAllCaps="true"
+    android:textColor="@color/fyc_muted"
+    android:textSize="@dimen/section_label"
+    android:letterSpacing="0.15" />

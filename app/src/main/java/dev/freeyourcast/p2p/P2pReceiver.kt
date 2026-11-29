@@ -18,6 +18,25 @@ import dev.freeyourcast.receiver.ReceiverRuntime
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
+/** Credenciais do grupo criado pelo receptor: SSID `DIRECT-…` e senha WPA2 aleatórias. */
+internal class GroupCredentials(val networkName: String, val passphrase: String) {
+    override fun toString(): String = "GroupCredentials(networkName=$networkName, passphrase=***)"
+
+    companion object {
+        private const val ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        /** SSID com prefixo DIRECT- (exigido pelo Wi-Fi Direct) e 4 caracteres aleatórios. */
+        fun generate(random: java.security.SecureRandom = java.security.SecureRandom()): GroupCredentials {
+            val suffix = randomString(random, 4)
+            val passphrase = randomString(random, 16)
+            return GroupCredentials("DIRECT-$suffix-FreeYourCast", passphrase)
+        }
+
+        private fun randomString(random: java.security.SecureRandom, length: Int): String =
+            buildString(length) { repeat(length) { append(ALPHABET[random.nextInt(ALPHABET.length)]) } }
+    }
+}
+
 /**
  * Cria e mantém um grupo Wi-Fi Direct em escuta passiva — o coração do receptor.
  *
@@ -56,6 +75,8 @@ class P2pReceiver(
     @Suppress("DEPRECATION")
     private val p2pManager =
         appContext.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
+
+    private val groupCredentials: GroupCredentials by lazy { GroupCredentials.generate() }
 
     private var channel: WifiP2pManager.Channel? = null
     private var running = false
@@ -137,7 +158,7 @@ class P2pReceiver(
         removeGroup()
         unregisterReceiver()
         channel?.let { ch ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) ch.close()
+            ch.close()
         }
         channel = null
         publish {
@@ -238,7 +259,11 @@ class P2pReceiver(
 
         if (frequency != null) {
             // minSdk 29: frequência explícita no config => canal do grupo = canal do STA (C-11).
+            // Sem endereço de peer, o Builder exige nome de rede e senha: o próprio
+            // grupo define essas credenciais (geradas uma vez por processo, nunca logadas).
             val wifiConfig = WifiP2pConfig.Builder()
+                .setNetworkName(groupCredentials.networkName)
+                .setPassphrase(groupCredentials.passphrase)
                 .setGroupOperatingFrequency(frequency)
                 .build()
             p2pManager.createGroup(ch, wifiConfig, listener)

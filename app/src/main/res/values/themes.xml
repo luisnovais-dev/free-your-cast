@@ -1,16 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Tema escuro simples, compatível com TV/D-pad.
-      preferenceTheme é obrigatório para o PreferenceFragmentCompat renderizar
-      (herança AppCompat; sem ele os widgets caem em estilo indeterminado).
+      Tema escuro do mock aprovado, compatível com TV/D-pad. Sem action bar: o
+      cabeçalho é o do layout activity_main (título do mock).
+      preferenceTheme é obrigatório para o PreferenceFragmentCompat renderizar.
     -->
     <style name="Theme.FreeYourCast" parent="Theme.AppCompat">
-        <item name="colorPrimary">#1E88E5</item>
-        <item name="colorPrimaryDark">#0D47A1</item>
-        <item name="colorAccent">#3DDC84</item>
-        <item name="android:windowBackground">#101418</item>
-        <item name="android:colorBackground">#101418</item>
-        <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="colorPrimary">@color/fyc_card</item>
+        <item name="colorPrimaryDark">@color/fyc_bg</item>
+        <item name="colorAccent">@color/fyc_accent</item>
+        <item name="android:windowBackground">@color/fyc_bg</item>
+        <item name="android:colorBackground">@color/fyc_bg</item>
+        <item name="android:textColorPrimary">@color/fyc_text</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="preferenceTheme">@style/PrefTheme</item>
+    </style>
+
+    <!-- Estilos de preferência: linha em cartão, rótulo de seção e seletor ligado/desligado. -->
+    <style name="PrefTheme" parent="PreferenceThemeOverlay">
+        <item name="preferenceStyle">@style/Pref.Card</item>
+        <item name="switchPreferenceCompatStyle">@style/Pref.Card.Switch</item>
+        <item name="editTextPreferenceStyle">@style/Pref.Card.Edit</item>
+        <item name="preferenceCategoryStyle">@style/Pref.Category</item>
+    </style>
+
+
+    <style name="Pref.Card" parent="Preference">
+        <item name="android:layout">@layout/pref_card</item>
+    </style>
+
+    <style name="Pref.Card.Switch" parent="Preference.SwitchPreferenceCompat">
+        <item name="android:layout">@layout/pref_card</item>
+        <item name="android:widgetLayout">@layout/pref_switch_widget</item>
+    </style>
+
+    <style name="Pref.Card.Edit" parent="Preference.DialogPreference.EditTextPreference">
+        <item name="android:layout">@layout/pref_card</item>
+    </style>
+
+    <style name="Pref.Category" parent="Preference.Category">
+        <item name="android:layout">@layout/pref_category</item>
     </style>
 </resources>
