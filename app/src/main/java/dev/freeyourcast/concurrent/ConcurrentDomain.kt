@@ -57,8 +57,7 @@ internal object PackageStates {
 /** Modo escolhido pelo usuário. O padrão é o do fabricante: o app não mexe em nada. */
 internal enum class ReceiverMode {
     FABRICANTE,
-    RECEPTOR_DESTE_APP;
-
+    RECEPTOR_DESTE_APP,
 }
 
 internal sealed interface EnforcementAction {
