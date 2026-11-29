@@ -93,4 +93,8 @@ internal object EnforcementPolicy {
 internal object AuditLog {
     fun line(timestampMs: Long, mode: ReceiverMode, packageName: String, result: String): String =
         "ts=$timestampMs modo=${mode.name} pacote=$packageName resultado=$result"
+
+    /** Mantém só as últimas [max] linhas, para o arquivo não crescer sem limite. */
+    fun trim(lines: List<String>, max: Int): List<String> =
+        if (lines.size <= max) lines else lines.subList(lines.size - max, lines.size)
 }

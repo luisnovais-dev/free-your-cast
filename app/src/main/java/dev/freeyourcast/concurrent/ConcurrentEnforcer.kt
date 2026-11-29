@@ -36,24 +36,29 @@ internal class ConcurrentEnforcer(
     private var scheduled: ScheduledFuture<*>? = null
 
     /** Próxima espera após a falha atual, em ms (para testes e diagnóstico). */
-    val nextDelayMs: Long get() = EnforcementPolicy.retryDelayMs(attempt - 1)
+    val nextDelayMs: Long get() = EnforcementPolicy.retryDelayMs((attempt - 1).coerceAtLeast(0))
 
+    @Synchronized
     fun start() = schedule(0L)
 
     /** Chamado quando o modo muda: reaplica já, sem esperar o período. */
+    @Synchronized
     fun requestNow() = schedule(0L)
 
+    @Synchronized
     fun stop() {
         scheduled?.cancel(false)
         scheduled = null
     }
 
+    @Synchronized
     private fun schedule(delayMs: Long) {
         scheduled?.cancel(false)
         scheduled = executor.schedule({ runOnce() }, delayMs, TimeUnit.MILLISECONDS)
     }
 
     /** Uma rodada: lê os pacotes ativos e desativa os da lista (no modo receptor). */
+    @Synchronized
     internal fun runOnce() {
         val mode = modeProvider()
         if (mode != ReceiverMode.RECEPTOR_DESTE_APP) {

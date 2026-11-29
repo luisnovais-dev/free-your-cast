@@ -87,6 +87,12 @@ class ConcurrentEnforcerTest {
     }
 
     @Test
+    fun `antes de qualquer falha, a espera padrao e 2 s (sem zero)`() {
+        val e = enforcer(FakeShell(), ReceiverMode.RECEPTOR_DESTE_APP, mutableListOf())
+        assertEquals(2_000L, e.nextDelayMs)
+    }
+
+    @Test
     fun `sucesso limpa o erro`() {
         val audit = mutableListOf<String>()
         val failing = FakeShell(failConnect = true)

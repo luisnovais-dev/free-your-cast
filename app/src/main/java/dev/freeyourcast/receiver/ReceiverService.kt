@@ -166,7 +166,15 @@ class ReceiverService : Service() {
     /** Auditoria local (issue #18, Requisito 5): uma linha por ação, sem chaves nem caminhos. */
     private fun appendAudit(line: String) {
         Log.i(TAG, line)
-        runCatching { File(filesDir, AUDIT_FILE).appendText(line + "\n") }
+        runCatching {
+            val file = File(filesDir, AUDIT_FILE)
+            file.appendText(line + "\n")
+            // Limite de crescimento: com ADB indisponível, uma linha por minuto por pacote.
+            if (file.length() > AUDIT_MAX_BYTES) {
+                val kept = dev.freeyourcast.concurrent.AuditLog.trim(file.readLines(), AUDIT_KEEP_LINES)
+                file.writeText(kept.joinToString("\n", postfix = "\n"))
+            }
+        }
     }
 
     private fun reloadAll() {
@@ -243,5 +251,7 @@ class ReceiverService : Service() {
 
         const val ACTION_RELOAD = "dev.freeyourcast.action.RELOAD"
         private const val AUDIT_FILE = "concurrent-audit.log"
+        private const val AUDIT_MAX_BYTES = 128_000L
+        private const val AUDIT_KEEP_LINES = 500
     }
 }

@@ -193,6 +193,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private fun refreshConcurrentStatus() {
         val context = requireContext().applicationContext
         val main = android.os.Handler(android.os.Looper.getMainLooper())
+        // Só o contexto da aplicação na thread de fundo: a Fragment não é usada fora da thread principal.
+        val appContext = context
         Thread({
             val result: Map<String, String> = runCatching {
                 val adb = LocalAdb(File(context.filesDir, "adb"))
@@ -200,15 +202,18 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 val disabled = adb.run(AdbCommands.LIST_DISABLED).output
                 ConcurrentReceivers.ALL.associate { receiver ->
                     val label = when (PackageStates.stateOf(receiver.packageName, enabled, disabled)) {
-                        PackageState.ENABLED -> getString(R.string.pref_concurrent_state_enabled)
-                        PackageState.DISABLED -> getString(R.string.pref_concurrent_state_disabled)
-                        PackageState.MISSING -> getString(R.string.pref_concurrent_state_missing)
+                        PackageState.ENABLED -> appContext.getString(R.string.pref_concurrent_state_enabled)
+                        PackageState.DISABLED -> appContext.getString(R.string.pref_concurrent_state_disabled)
+                        PackageState.MISSING -> appContext.getString(R.string.pref_concurrent_state_missing)
                     }
                     receiver.packageName to label
                 }
-            }.getOrElse { ConcurrentReceivers.ALL.associate { it.packageName to getString(R.string.pref_concurrent_state_unavailable) } }
+            }.getOrElse {
+                val unavailable = appContext.getString(R.string.pref_concurrent_state_unavailable)
+                ConcurrentReceivers.ALL.associate { it.packageName to unavailable }
+            }
             main.post {
-                if (!isAdded) return@post
+                if (!isAdded || view == null) return@post
                 result.forEach { (pkg, text) ->
                     findPreference<Preference>("concurrentStatus.$pkg")?.summary = text
                 }

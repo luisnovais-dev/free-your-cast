@@ -140,4 +140,11 @@ class ConcurrentDomainTest {
         assertFalse(line.contains("BEGIN"))
         assertFalse(line.contains("PRIVATE"))
     }
+
+    @Test
+    fun `auditoria mantem so as ultimas linhas (limite de crescimento)`() {
+        val lines = (1..10).map { "linha $it" }
+        assertEquals(listOf("linha 8", "linha 9", "linha 10"), AuditLog.trim(lines, 3))
+        assertEquals(lines, AuditLog.trim(lines, 50))
+    }
 }
