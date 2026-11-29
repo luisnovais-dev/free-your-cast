@@ -20,6 +20,7 @@ import dev.freeyourcast.config.ConfigRepository
 import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
+import dev.freeyourcast.receiver.NotificationText
 import dev.freeyourcast.receiver.ReceiverService
 import kotlinx.coroutines.launch
 
@@ -148,7 +149,22 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    private var lastStatus: NotificationText? = null
+
     private fun render(state: ReceiverRuntime.P2pState) {
+        // Aviso na tela quando o estado do grupo muda (a TV não desenha balões de notificação
+        // deste app; o aviso aparece enquanto a tela de Configurações estiver aberta).
+        val status = NotificationText.of(state.running, state.groupActive)
+        val previous = lastStatus
+        lastStatus = status
+        if (previous != null && previous != status) {
+            val message = when (status) {
+                NotificationText.ACTIVE -> getString(R.string.toast_group_active)
+                NotificationText.WAITING -> getString(R.string.notification_text_waiting)
+                NotificationText.STOPPED -> getString(R.string.notification_text_stopped)
+            }
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        }
         findPreference<Preference>(KEY_STATUS_GROUP)?.summary = when {
             !state.running -> getString(R.string.status_group_off)
             state.groupActive -> getString(R.string.status_group_active, state.networkName ?: "?")

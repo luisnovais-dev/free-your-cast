@@ -54,4 +54,5 @@
     <string name="pref_passphrase_copied">Senha copiada para a área de transferência</string>
     <string name="toggle_on">Ligado</string>
     <string name="toggle_off">Desligado</string>
+    <string name="toast_group_active">Grupo Wi-Fi Direct ativo</string>
 </resources>

@@ -75,7 +75,9 @@ class ReceiverService : Service() {
         ReceiverRuntime.setServiceRunning(true)
         // A notificação segue o estado real do grupo (sobe, cai, muda), não só a configuração.
         stateJob = serviceScope.launch {
-            ReceiverRuntime.p2pState.collect { updateNotification() }
+            ReceiverRuntime.p2pState.collect { state ->
+                updateNotification()
+            }
         }
         Log.i(TAG, "receptor iniciado")
     }
@@ -179,9 +181,10 @@ class ReceiverService : Service() {
         )
     }
 
-    private fun updateNotification() {
+    /** Texto do estado: ativo mostra canal e endereço; os demais, a frase do estado. */
+    private fun statusText(status: NotificationText): String {
         val state = ReceiverRuntime.p2pState.value
-        val text = when (NotificationText.of(state.running, state.groupActive)) {
+        return when (status) {
             NotificationText.ACTIVE -> {
                 val channel = state.channel?.let { "canal $it" } ?: "canal —"
                 getString(R.string.notification_text_active, channel, state.address ?: "—")
@@ -189,6 +192,12 @@ class ReceiverService : Service() {
             NotificationText.WAITING -> getString(R.string.notification_text_waiting)
             NotificationText.STOPPED -> getString(R.string.notification_text_stopped)
         }
+    }
+
+
+    private fun updateNotification() {
+        val state = ReceiverRuntime.p2pState.value
+        val text = statusText(NotificationText.of(state.running, state.groupActive))
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_receiver)
             .setContentTitle(getString(R.string.notification_title))

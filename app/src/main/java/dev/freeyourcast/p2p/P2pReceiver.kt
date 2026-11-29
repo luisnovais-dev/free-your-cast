@@ -29,6 +29,9 @@ internal fun buildGroupConfig(credentials: GroupCredentials, frequencyMhz: Int):
         .setGroupOperatingFrequency(frequencyMhz)
         .build()
 
+/** SSID de grupos criados por este app: DIRECT-xxxx-FreeYourCast. */
+internal val OWN_GROUP_SSID = Regex("DIRECT-[A-Za-z0-9]{4}-FreeYourCast")
+
 /** Credenciais do grupo criado pelo receptor: SSID `DIRECT-…` e senha WPA2 aleatórias. */
 internal class GroupCredentials(val networkName: String, val passphrase: String) {
     override fun toString(): String = "GroupCredentials(networkName=$networkName, passphrase=***)"
@@ -331,7 +334,11 @@ class P2pReceiver(
         val ch = channel ?: return
         if (!hasP2pPermission()) return
         p2pManager.requestGroupInfo(ch) { group ->
-            val stale = group != null && group.networkName != groupCredentials.networkName
+            // Só grupos deste app (padrão DIRECT-…-FreeYourCast) de outro processo. Outros grupos
+            // do sistema (ex.: o da própria TV) não são nossos e não são removidos.
+            val stale = group != null &&
+                group.networkName != groupCredentials.networkName &&
+                OWN_GROUP_SSID.matches(group.networkName ?: "")
             if (stale && !staleGroupRetried) {
                 staleGroupRetried = true
                 Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
