@@ -1,0 +1,188 @@
+package dev.freeyourcast.p2p
+
+/** Ação sobre o Wi-Fi Direct que o [P2pReceiver] executa. A máquina só decide. */
+internal sealed interface GroupEffect {
+    /** Criar grupo na frequência dada. O callback volta com [generation]. */
+    data class CreateGroup(val generation: Int, val frequencyMhz: Int) : GroupEffect
+
+    /** Remover o grupo do sistema. Ao terminar, chamar onRemoveDone. */
+    data class RemoveGroup(val generation: Int) : GroupEffect
+
+    /** Nova leitura do STA com backoff: chamar retryFired quando disparar. */
+    data class ScheduleRetry(val delayMs: Long) : GroupEffect
+
+    /** Confirmar o canal depois de uma criação: chamar a reavaliação quando disparar. */
+    data class ScheduleSettle(val delayMs: Long) : GroupEffect
+
+    /** Cancelar qualquer leitura agendada. */
+    data object CancelTimers : GroupEffect
+
+    /** Ler o grupo do sistema depois de BUSY. Chamar onOwnGroupSeen ou onForeignGroup. */
+    data class RequestGroupInfo(val generation: Int, val frequencyMhz: Int?) : GroupEffect
+
+    /** Mostrar erro no estado do receptor (null limpa). */
+    data class Publish(val lastError: String?) : GroupEffect
+}
+
+/**
+ * Estado do grupo próprio do receptor e as transições entre criar, manter, recriar e esperar.
+ *
+ * Regras:
+ *  - no máximo uma operação em voo (criação ou remoção) por vez; enquanto houver uma, a
+ *    reavaliação é ignorada e a conclusão reavalia de novo com a frequência atual;
+ *  - callbacks de uma geração anterior (antes de stop/start) são descartados;
+ *  - o backoff avança só quando o timer dispara ou quando uma criação falha, nunca em
+ *    evento repetido (broadcast, callback de rede).
+ *
+ * Sem Android: testável com JUnit. O [P2pReceiver] traduz os efeitos em chamadas reais.
+ */
+internal class GroupStateMachine {
+
+    /** Geração atual: incrementada em cada start e stop. */
+    var generation = 0
+        private set
+
+    /** Frequência do grupo criado por este app, ou null se não há grupo próprio. */
+    var ownFrequencyMhz: Int? = null
+        private set
+
+    /** Próxima posição do backoff; avança com timer e com falha de criação. */
+    var waitAttempt = 0
+        private set
+
+    private var createInFlight = false
+    private var removeInFlight = false
+    private var retryScheduled = false
+    private var pendingFrequencyMhz: Int? = null
+    private var foreignRetried = false
+
+    fun start(): List<GroupEffect> {
+        generation++
+        resetState()
+        return emptyList()
+    }
+
+    fun stop(): List<GroupEffect> {
+        generation++
+        resetState()
+        return listOf(GroupEffect.CancelTimers)
+    }
+
+    /** O grupo próprio deixou de existir por motivo externo (modo desligado, conexão encerrada). */
+    fun forgetOwnGroup(): List<GroupEffect> {
+        ownFrequencyMhz = null
+        return cancelRetry()
+    }
+
+    /** Reavaliação por evento: broadcast, callback de rede, config ou início. */
+    fun reevaluate(desired: Int?): List<GroupEffect> {
+        if (createInFlight || removeInFlight) return emptyList()
+        return when (val decision = ChannelPolicy.decide(desired, ownFrequencyMhz)) {
+            GroupDecision.Wait -> waitEffects()
+            GroupDecision.Keep -> cancelRetry()
+            is GroupDecision.Create -> create(decision.frequencyMhz)
+            is GroupDecision.Recreate -> {
+                val cancel = cancelRetry()
+                removeInFlight = true
+                cancel + GroupEffect.RemoveGroup(generation)
+            }
+        }
+    }
+
+    /** Timer de nova leitura disparou: avança o backoff e reavalia. */
+    fun retryFired(desired: Int?): List<GroupEffect> {
+        retryScheduled = false
+        waitAttempt++
+        return reevaluate(desired)
+    }
+
+    fun onCreateSucceeded(generationOfCall: Int, frequencyMhz: Int): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        createInFlight = false
+        pendingFrequencyMhz = null
+        ownFrequencyMhz = frequencyMhz
+        waitAttempt = 0
+        foreignRetried = false
+        retryScheduled = false
+        return listOf(GroupEffect.CancelTimers, GroupEffect.ScheduleSettle(SETTLE_MS))
+    }
+
+    fun onCreateFailed(generationOfCall: Int, reason: Int, busy: Boolean): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        createInFlight = false
+        val frequency = pendingFrequencyMhz
+        pendingFrequencyMhz = null
+        if (busy) return listOf(GroupEffect.RequestGroupInfo(generationOfCall, frequency))
+        waitAttempt++
+        retryScheduled = true
+        return listOf(
+            GroupEffect.Publish("createGroup falhou ($reason)"),
+            GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)),
+        )
+    }
+
+    /** O sistema tem um grupo com as nossas credenciais: registra a frequência se faltar. */
+    fun onOwnGroupSeen(generationOfCall: Int, frequencyMhz: Int?, desired: Int?): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        if (ownFrequencyMhz == null && frequencyMhz != null) ownFrequencyMhz = frequencyMhz
+        return reevaluate(desired)
+    }
+
+    /** O sistema tem um grupo de outro processo deste app. Remove uma vez; depois, só informa. */
+    fun onForeignGroup(generationOfCall: Int, alreadyRetried: Boolean): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        if (alreadyRetried || foreignRetried) {
+            return listOf(GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"))
+        }
+        foreignRetried = true
+        removeInFlight = true
+        return listOf(GroupEffect.RemoveGroup(generationOfCall))
+    }
+
+    fun onRemoveDone(generationOfCall: Int, desired: Int?): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        removeInFlight = false
+        ownFrequencyMhz = null
+        return reevaluate(desired)
+    }
+
+    fun onConnectionGone(generationOfCall: Int, desired: Int?): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        ownFrequencyMhz = null
+        return reevaluate(desired)
+    }
+
+    private fun create(frequencyMhz: Int): List<GroupEffect> {
+        val cancel = cancelRetry()
+        createInFlight = true
+        pendingFrequencyMhz = frequencyMhz
+        return cancel + GroupEffect.CreateGroup(generation, frequencyMhz)
+    }
+
+    private fun waitEffects(): List<GroupEffect> {
+        if (retryScheduled) return emptyList()
+        retryScheduled = true
+        return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)))
+    }
+
+    private fun cancelRetry(): List<GroupEffect> {
+        if (!retryScheduled) return emptyList()
+        retryScheduled = false
+        return listOf(GroupEffect.CancelTimers)
+    }
+
+    private fun resetState() {
+        ownFrequencyMhz = null
+        waitAttempt = 0
+        createInFlight = false
+        removeInFlight = false
+        retryScheduled = false
+        pendingFrequencyMhz = null
+        foreignRetried = false
+    }
+
+    companion object {
+        /** Espera depois de uma criação ou de um evento do STA, antes de reler (reassociação). */
+        const val SETTLE_MS = 1_000L
+    }
+}

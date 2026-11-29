@@ -1,0 +1,202 @@
+package dev.freeyourcast.p2p
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GroupStateMachineTest {
+
+    private val busyCode = 2
+    private val errorCode = 0
+
+    private fun GroupStateMachine.startAndCreateAt(freq: Int): Int {
+        start()
+        val create = reevaluate(freq).filterIsInstance<GroupEffect.CreateGroup>().single()
+        return create.generation
+    }
+
+    // ------------------------------------------------ espera sem frequência (T2, F4)
+
+    @Test
+    fun `sem frequencia agenda nova leitura e nao chama o driver`() {
+        val m = GroupStateMachine().apply { start() }
+        val effects = m.reevaluate(null)
+        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), effects)
+    }
+
+    @Test
+    fun `broadcasts repetidos sem frequencia nao consomem o backoff (F4)`() {
+        val m = GroupStateMachine().apply { start() }
+        m.reevaluate(null)
+        repeat(4) { assertEquals(emptyList<GroupEffect>(), m.reevaluate(null)) }
+        assertEquals(0, m.waitAttempt)
+    }
+
+    @Test
+    fun `backoff segue 2, 4, 8, 16 e depois 60 segundos`() {
+        val m = GroupStateMachine().apply { start() }
+        val delays = mutableListOf<Long>()
+        repeat(5) {
+            val retry = m.retryFired(null).filterIsInstance<GroupEffect.ScheduleRetry>().single()
+            delays += retry.delayMs
+        }
+        assertEquals(listOf(4_000L, 8_000L, 16_000L, 60_000L, 60_000L), delays)
+    }
+
+    // ------------------------------------------------ criação (T1, I2)
+
+    @Test
+    fun `sem grupo proprio cria na frequencia do STA`() {
+        val m = GroupStateMachine().apply { start() }
+        assertEquals(
+            listOf(GroupEffect.CreateGroup(m.generation, 2412)),
+            m.reevaluate(2412),
+        )
+    }
+
+    @Test
+    fun `pedidos repetidos com criacao em voo geram uma unica criacao (I2)`() {
+        val m = GroupStateMachine().apply { start() }
+        m.reevaluate(2412)
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2412))
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2437))
+    }
+
+    @Test
+    fun `sucesso guarda a frequencia do grupo e agenda confirmacao`() {
+        val m = GroupStateMachine().apply { start() }
+        val gen = m.startAndCreateAt(2412).let { m.generation }
+        val effects = m.onCreateSucceeded(gen, 2412)
+        assertTrue(effects.contains(GroupEffect.ScheduleSettle(1_000L)))
+        assertEquals(2412, m.ownFrequencyMhz)
+        assertEquals(0, m.waitAttempt)
+    }
+
+    // ------------------------------------------------ falhas (F1)
+
+    @Test
+    fun `falha que nao e BUSY agenda nova tentativa (F1)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        val effects = m.onCreateFailed(gen, errorCode, busy = false)
+        assertTrue(effects.any { it is GroupEffect.ScheduleRetry })
+        assertTrue(effects.any { it is GroupEffect.Publish })
+        // depois da falha, o timer deve disparar uma nova criação, sem canal do driver
+        val retried = m.retryFired(2412)
+        assertEquals(listOf(GroupEffect.CreateGroup(m.generation, 2412)), retried)
+    }
+
+    @Test
+    fun `falha BUSY pede o grupo do sistema em vez de reagendar cegamente`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        val effects = m.onCreateFailed(gen, busyCode, busy = true)
+        assertEquals(listOf(GroupEffect.RequestGroupInfo(gen, 2412)), effects)
+    }
+
+    // ------------------------------------------------ troca de canal (T3, C-06)
+
+    @Test
+    fun `troca de frequencia com grupo proprio remove e recria na nova`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        assertEquals(listOf(GroupEffect.RemoveGroup(gen)), m.reevaluate(2437))
+        assertEquals(
+            listOf(GroupEffect.CreateGroup(gen, 2437)),
+            m.onRemoveDone(gen, desired = 2437),
+        )
+    }
+
+    @Test
+    fun `reavaliacao durante remocao em voo nao emite outra remocao (F2)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        m.reevaluate(2437) // remoção em voo
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2437))
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2412))
+    }
+
+    @Test
+    fun `remocao concluida decide com a frequencia atual do STA (F2)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        m.reevaluate(2437)
+        // o STA voltou ao canal original antes da remoção terminar
+        assertEquals(
+            listOf(GroupEffect.CreateGroup(gen, 2412)),
+            m.onRemoveDone(gen, desired = 2412),
+        )
+    }
+
+    @Test
+    fun `grupo proprio na mesma frequencia fica como esta`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2412))
+    }
+
+    // ------------------------------------------------ geração (F3)
+
+    @Test
+    fun `callback de geracao anterior e ignorado depois de stop e start (F3)`() {
+        val m = GroupStateMachine()
+        val oldGen = m.startAndCreateAt(2412)
+        m.stop()
+        m.start()
+        // callback antigo não pode liberar a trava do pedido novo
+        assertEquals(emptyList<GroupEffect>(), m.onCreateSucceeded(oldGen, 2412))
+        assertEquals(emptyList<GroupEffect>(), m.onCreateFailed(oldGen, errorCode, busy = false))
+        assertEquals(m.generation, m.generation)
+        val fresh = m.reevaluate(2412)
+        assertEquals(1, fresh.filterIsInstance<GroupEffect.CreateGroup>().size)
+        assertEquals(emptyList<GroupEffect>(), m.reevaluate(2412))
+    }
+
+    @Test
+    fun `remocao de geracao anterior nao reavalia a atual (F3)`() {
+        val m = GroupStateMachine()
+        val oldGen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(oldGen, 2412)
+        m.reevaluate(2437) // remoção em voo na geração antiga
+        m.stop()
+        m.start()
+        assertEquals(emptyList<GroupEffect>(), m.onRemoveDone(oldGen, desired = 2437))
+    }
+
+    // ------------------------------------------------ conexão e grupo alheio
+
+    @Test
+    fun `conexao encerrada recria o grupo proprio na frequencia do STA (F4)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        assertEquals(
+            listOf(GroupEffect.CreateGroup(gen, 2412)),
+            m.onConnectionGone(gen, desired = 2412),
+        )
+    }
+
+    @Test
+    fun `grupo proprio visto no BUSY fixa a frequencia e nao recria sem motivo`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, busyCode, busy = true)
+        assertEquals(emptyList<GroupEffect>(), m.onOwnGroupSeen(gen, 2412, desired = 2412))
+        assertEquals(2412, m.ownFrequencyMhz)
+    }
+
+    @Test
+    fun `grupo alheio so e removido uma vez`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, busyCode, busy = true)
+        assertEquals(listOf(GroupEffect.RemoveGroup(gen)), m.onForeignGroup(gen, alreadyRetried = false))
+        m.onRemoveDone(gen, desired = 2412)
+        val second = m.onForeignGroup(gen, alreadyRetried = true)
+        assertTrue(second.single() is GroupEffect.Publish)
+    }
+}

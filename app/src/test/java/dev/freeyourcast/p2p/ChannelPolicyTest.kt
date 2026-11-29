@@ -122,21 +122,4 @@ class ChannelPolicyTest {
         assertEquals(GroupDecision.Recreate(2437), ChannelPolicy.decide(2437, ownFrequencyMhz = 2412))
     }
 
-    // ----------------------------------------------- CreateGate (AC4, I2)
-
-    @Test
-    fun `tres pedidos seguidos geram uma unica criacao`() {
-        val gate = CreateGate()
-        assertTrue(gate.tryAcquire())
-        assertFalse(gate.tryAcquire())
-        assertFalse(gate.tryAcquire())
-    }
-
-    @Test
-    fun `depois de liberar, um novo pedido passa`() {
-        val gate = CreateGate()
-        assertTrue(gate.tryAcquire())
-        gate.release()
-        assertTrue(gate.tryAcquire())
-    }
 }

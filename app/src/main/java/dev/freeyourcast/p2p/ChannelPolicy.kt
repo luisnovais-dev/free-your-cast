@@ -88,19 +88,3 @@ internal object ChannelPolicy {
         else -> GroupDecision.Recreate(frequencyMhz)
     }
 }
-
-/** Trava de criação: um pedido de `createGroup` por vez (I2). */
-internal class CreateGate {
-    private var pending = false
-
-    /** Devolve true se o pedido pode seguir; false se já há um pendente. */
-    fun tryAcquire(): Boolean {
-        if (pending) return false
-        pending = true
-        return true
-    }
-
-    fun release() {
-        pending = false
-    }
-}
