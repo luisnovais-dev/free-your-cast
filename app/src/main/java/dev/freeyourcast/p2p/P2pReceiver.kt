@@ -337,7 +337,7 @@ class P2pReceiver(
                 Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
                 removeGroupThen { createGroup() }
             } else {
-                publish { it.copy(groupActive = group != null, networkName = group?.networkName ?: it.networkName) }
+                publish { it.copy(groupActive = group != null) }
             }
         }
     }

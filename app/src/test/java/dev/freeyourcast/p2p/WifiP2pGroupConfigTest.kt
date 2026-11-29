@@ -1,7 +1,6 @@
 package dev.freeyourcast.p2p
 
 import android.net.wifi.p2p.WifiP2pConfig
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -25,8 +24,7 @@ class WifiP2pGroupConfigTest {
     }
 
     @Test
-    fun `a config nao vaza a senha no toString do framework nem no nosso`() {
-        // Nosso toString mascara; o do framework é aceito como está (WifiP2pConfig não é logado).
+    fun `nosso toString de credenciais mascara a senha`() {
         assertFalse(credentials.toString().contains("senha-de-teste-16"))
     }
 
@@ -38,8 +36,10 @@ class WifiP2pGroupConfigTest {
     }
 
     @Test
-    fun `frequencia de 2,4 GHz e 5 GHz aceitas com credenciais`() {
-        assertEquals(true, buildGroupConfig(credentials, 2437).toString().isNotEmpty())
-        assertEquals(true, buildGroupConfig(credentials, 5180).toString().isNotEmpty())
+    fun `monta a config para frequencias de 2,4 GHz e 5 GHz sem excecao`() {
+        // WifiP2pConfig não expõe a frequência por getter público; a verificação de canal
+        // fica com a evidência em aparelho (createGroup ok, canal 1, 2412 MHz).
+        buildGroupConfig(credentials, 2437)
+        buildGroupConfig(credentials, 5180)
     }
 }
