@@ -84,7 +84,7 @@ internal class GroupStateMachine {
             is GroupDecision.Recreate -> {
                 val cancel = cancelRetry()
                 removeInFlight = true
-                cancel + GroupEffect.RemoveGroup(generation)
+                cancel + GroupEffect.RemoveGroup(generation) + armWatchdog()
             }
         }
     }
@@ -92,7 +92,16 @@ internal class GroupStateMachine {
     /** Timer de nova leitura disparou: avança o backoff e reavalia. */
     fun retryFired(desired: Int?): List<GroupEffect> {
         retryScheduled = false
-        waitAttempt++
+        if (createInFlight || removeInFlight) {
+            // Watchdog (B2): a operação não voltou no prazo. Descarta o callback tardio
+            // trocando a geração e libera o estado para reavaliar.
+            generation++
+            createInFlight = false
+            removeInFlight = false
+            pendingFrequencyMhz = null
+        } else {
+            waitAttempt++
+        }
         return reevaluate(desired)
     }
 
@@ -110,9 +119,12 @@ internal class GroupStateMachine {
     fun onCreateFailed(generationOfCall: Int, reason: Int, busy: Boolean): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
         createInFlight = false
+        retryScheduled = false
         val frequency = pendingFrequencyMhz
         pendingFrequencyMhz = null
-        if (busy) return listOf(GroupEffect.RequestGroupInfo(generationOfCall, frequency))
+        if (busy) {
+            return listOf(GroupEffect.CancelTimers, GroupEffect.RequestGroupInfo(generationOfCall, frequency))
+        }
         waitAttempt++
         retryScheduled = true
         return listOf(
@@ -127,7 +139,14 @@ internal class GroupStateMachine {
      */
     fun onOwnGroupSeen(generationOfCall: Int, desired: Int?): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (ownFrequencyMhz == null) return onOtherGroup(generationOfCall)
+        if (ownFrequencyMhz == null) {
+            // Grupo com as nossas credenciais e frequência desconhecida: não dá para confiar nele.
+            // Remove só este grupo (não o de outro processo) e recria na frequência certa.
+            if (removeInFlight || createInFlight) return emptyList()
+            val cancel = cancelRetry()
+            removeInFlight = true
+            return cancel + GroupEffect.RemoveGroup(generationOfCall) + armWatchdog()
+        }
         return reevaluate(desired)
     }
 
@@ -142,7 +161,11 @@ internal class GroupStateMachine {
     }
 
     /** Sem canal ou sem permissão: não há o que tentar agora. Cancela a leitura pendente. */
-    fun onUnavailable(): List<GroupEffect> = cancelRetry()
+    fun onUnavailable(): List<GroupEffect> {
+        if (retryScheduled) return emptyList()
+        retryScheduled = true
+        return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.WAIT_INTERVAL_MS))
+    }
 
     /**
      * BUSY e o grupo no sistema não é nosso nem de outro processo deste app (ex.: o do
@@ -184,7 +207,7 @@ internal class GroupStateMachine {
             )
         }
         ownFrequencyMhz = null
-        return reevaluate(desired)
+        return cancelRetry() + reevaluate(desired)
     }
 
     fun onConnectionGone(generationOfCall: Int, desired: Int?): List<GroupEffect> {
@@ -197,7 +220,13 @@ internal class GroupStateMachine {
         val cancel = cancelRetry()
         createInFlight = true
         pendingFrequencyMhz = frequencyMhz
-        return cancel + GroupEffect.CreateGroup(generation, frequencyMhz)
+        return cancel + GroupEffect.CreateGroup(generation, frequencyMhz) + armWatchdog()
+    }
+
+    /** Timer de segurança: se o callback da operação não chegar, o retryFired o descarta. */
+    private fun armWatchdog(): GroupEffect {
+        retryScheduled = true
+        return GroupEffect.ScheduleRetry(WATCHDOG_MS)
     }
 
     private fun waitEffects(): List<GroupEffect> {
@@ -225,5 +254,8 @@ internal class GroupStateMachine {
     companion object {
         /** Espera depois de uma criação ou de um evento do STA, antes de reler (reassociação). */
         const val SETTLE_MS = 1_000L
+
+        /** Prazo para o callback de criação ou remoção; depois disso a operação é descartada. */
+        const val WATCHDOG_MS = 30_000L
     }
 }
