@@ -34,8 +34,7 @@ adb shell getprop ro.build.version.release # 14
 adb shell getprop ro.build.version.sdk     # 34
 ```
 
-Factory menu also reports `WIFI: ATBM6032X`, `FLASH 8G`, `MEMORY ddr3_512X2MB`, Ethernet MAC
-`84:93:ec:6d:8d:10`, `BOOT TIMES 21`, CPU temp ~77 °C.
+Factory menu also reports `WIFI: ATBM6032X`, `FLASH 8G`, `MEMORY ddr3_512X2MB`, `BOOT TIMES 21`, CPU temp ~77 °C.
 
 ## Radio behaviour
 
@@ -113,3 +112,24 @@ channel, passive), **C-02** (≥95% idle pings), **C-04** (no `channels[14]` in 
 A Free Your Cast install on this unit; several days of continuous use; a cold power cut; 5 GHz behaviour
 (the module is 2.4 GHz only); multiple simultaneous mirroring sources; HDMI/tuner picture; CEC; and any
 behaviour after a factory reset.
+
+## Alteração de sistema feita para o receptor (2026-11-29)
+
+Ajuste no firmware do aparelho de referência, feito para o receptor não ser morto pelo gerenciador de
+recursos do fabricante no boot. **Não faz parte do app**: é configuração do aparelho, reversível.
+
+- Arquivo: `/vendor/etc/hi_lowram_config.xml` (lista `KillWhiteList`).
+- Mudança: entrada `<KillWhiteList name="dev.freeyourcast"/>` acima de `com.hisilicon.launcher`.
+- Causa observada: `com.hisilicon.rmservice` (`HiRMService`) forçou a parada do app logo após
+  `BOOT_COMPLETED`, e o receptor não voltou sozinho. Mecanismo: `FeatureClearapp.killApk()` respeita
+  `KillWhiteList`. Ver também o diagnóstico do FMTV neste mesmo aparelho.
+- Backup do original: `/data/local/tmp/hi_lowram_config.orig.xml` (md5 `5bc27d5c…`). mtime preservado
+  (`2026-11-29 01:42:59`). Versão alterada: md5 `08446831…`.
+- Pré-requisito para aplicar: `adb root` e `adb remount` (partição `/vendor` fica `ro` por padrão).
+- Reversão: `cat /data/local/tmp/hi_lowram_config.orig.xml > /vendor/etc/hi_lowram_config.xml` com
+  `remount`, depois `touch -r /data/local/tmp/hi_lowram_config.orig.xml /vendor/etc/hi_lowram_config.xml` (mtime original), e reboot.
+- Validação: após reboot, o processo do app estava ativo e o grupo tinha subido, sem `force-stop`
+  no log do boot.
+
+Sem essa entrada, o receptor não sobe sozinho após reinício neste aparelho. Os apps concorrentes
+(MaxShare e Kindlink) não foram alterados: o tratamento deles está no ticket #18, opt-in.

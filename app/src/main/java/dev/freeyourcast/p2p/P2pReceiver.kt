@@ -1,7 +1,6 @@
 package dev.freeyourcast.p2p
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,10 +14,45 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.freeyourcast.config.ConfigRepository
-import dev.freeyourcast.config.DiscoveryMode
 import dev.freeyourcast.receiver.ReceiverRuntime
 import java.net.Inet4Address
 import java.net.NetworkInterface
+
+/**
+ * Config do grupo: frequência explícita (SCC) com credenciais próprias. Sem endereço de peer,
+ * o Builder exige nome de rede e senha (sem eles, `build()` lança IllegalStateException).
+ */
+internal fun buildGroupConfig(credentials: GroupCredentials, frequencyMhz: Int): WifiP2pConfig =
+    WifiP2pConfig.Builder()
+        .setNetworkName(credentials.networkName)
+        .setPassphrase(credentials.passphrase)
+        .setGroupOperatingFrequency(frequencyMhz)
+        .build()
+
+/** SSID de grupos criados por este app: DIRECT-xxxx-FreeYourCast. */
+internal val OWN_GROUP_SSID = Regex("DIRECT-[A-Za-z0-9]{4}-FreeYourCast")
+
+/** Credenciais do grupo criado pelo receptor: SSID `DIRECT-…` e senha WPA2 aleatórias. */
+internal class GroupCredentials(val networkName: String, val passphrase: String) {
+    override fun toString(): String = "GroupCredentials(networkName=$networkName, passphrase=***)"
+
+    companion object {
+        /** Credenciais do processo: a UI e o grupo usam o mesmo par. */
+        val current: GroupCredentials by lazy { generate() }
+
+        private const val ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        /** SSID com prefixo DIRECT- (exigido pelo Wi-Fi Direct) e 4 caracteres aleatórios. */
+        fun generate(random: java.security.SecureRandom = java.security.SecureRandom()): GroupCredentials {
+            val suffix = randomString(random, 4)
+            val passphrase = randomString(random, 16)
+            return GroupCredentials("DIRECT-$suffix-FreeYourCast", passphrase)
+        }
+
+        private fun randomString(random: java.security.SecureRandom, length: Int): String =
+            buildString(length) { repeat(length) { append(ALPHABET[random.nextInt(ALPHABET.length)]) } }
+    }
+}
 
 /**
  * Cria e mantém um grupo Wi-Fi Direct em escuta passiva — o coração do receptor.
@@ -36,10 +70,9 @@ import java.net.NetworkInterface
  * Fluxo:
  *  1. Ler `WifiInfo.frequency` do STA (sem disparar scan).
  *  2. Converter frequência → canal (ver [RadioChannels]).
- *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` em API ≥ 29,
- *     ou `setListenChannel` + `createGroup` em API mais antigas.
- *  4. Ficar em escuta passiva: **nenhum `discoverPeers` por padrão** — quem
- *     conecta é o remetente. Scan ativo só no modo [DiscoveryMode.ACTIVE].
+ *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` (minSdk 29).
+ *  4. Ficar em escuta passiva: **nenhum `discoverPeers`** — quem conecta é o
+ *     remetente. A descoberta ativa, quando existir, é ticket próprio (#6).
  *
  * TODO(docs/CONTRATO.md): comportamento exato a replicar (nome do grupo,
  * passphrase, timeout de inatividade, serviço de provisionamento) está no
@@ -60,9 +93,12 @@ class P2pReceiver(
     private val p2pManager =
         appContext.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
 
+    private val groupCredentials: GroupCredentials get() = GroupCredentials.current
+
     private var channel: WifiP2pManager.Channel? = null
     private var running = false
     private var receiverRegistered = false
+    private var staleGroupRetried = false
 
     private val intentFilter = IntentFilter().apply {
         addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -109,6 +145,7 @@ class P2pReceiver(
     fun start() {
         if (running) return
         running = true
+        staleGroupRetried = false
         ensureChannel()
         registerReceiver()
         applyConfiguration()
@@ -132,7 +169,6 @@ class P2pReceiver(
         }
         publish { it.copy(running = true, lastError = null) }
         createGroup()
-        if (config.discoveryMode == DiscoveryMode.ACTIVE) discoverPeers()
     }
 
     fun stop() {
@@ -141,7 +177,7 @@ class P2pReceiver(
         removeGroup()
         unregisterReceiver()
         channel?.let { ch ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) ch.close()
+            ch.close()
         }
         channel = null
         publish {
@@ -191,8 +227,7 @@ class P2pReceiver(
      *  1. override manual ([ConfigRepository.p2pListenChannel] ≠ 0);
      *  2. frequência atual do STA — o caso padrão, SCC sem scan ativo.
      */
-    private fun resolveOperatingFrequencyMhz(): Int? {
-        val manual = config.p2pListenChannel
+    private fun resolveOperatingFrequencyMhz(manual: Int): Int? {
         if (manual != ConfigRepository.CHANNEL_FOLLOW_STA) {
             val frequency = RadioChannels.channelToFrequencyMhz(manual)
             if (frequency != null) return frequency
@@ -236,15 +271,16 @@ class P2pReceiver(
             return
         }
 
-        val frequency = resolveOperatingFrequencyMhz()
-        val forced = config.p2pListenChannel != ConfigRepository.CHANNEL_FOLLOW_STA
+        val manual = config.p2pListenChannel
+        val frequency = resolveOperatingFrequencyMhz(manual)
+        val forced = manual != ConfigRepository.CHANNEL_FOLLOW_STA
         val listener = actionListener("createGroup", frequency, forced)
 
         if (frequency != null) {
             // minSdk 29: frequência explícita no config => canal do grupo = canal do STA (C-11).
-            val wifiConfig = WifiP2pConfig.Builder()
-                .setGroupOperatingFrequency(frequency)
-                .build()
+            // Sem endereço de peer, o Builder exige nome de rede e senha: o próprio
+            // grupo define essas credenciais (geradas uma vez por processo, nunca logadas).
+            val wifiConfig = buildGroupConfig(groupCredentials, frequency)
             p2pManager.createGroup(ch, wifiConfig, listener)
         } else {
             // Frequência do STA desconhecida (caso raro, sem associação ativa): o driver
@@ -263,6 +299,7 @@ class P2pReceiver(
                         "origem=${if (forced) "configuração manual" else "canal do STA"}",
                 )
                 publish {
+                    staleGroupRetried = false
                     it.copy(
                         running = true,
                         groupActive = true,
@@ -274,10 +311,59 @@ class P2pReceiver(
             }
 
             override fun onFailure(reason: Int) {
+                // BUSY no createGroup: sobrou um grupo do processo anterior, com outras
+                // credenciais. Remove e recria uma vez; sem essa limpeza, a UI mostraria
+                // SSID e senha que não batem com o grupo real.
+                if (op == "createGroup" && reason == WifiP2pManager.BUSY) {
+                    onGroupBusy()
+                    return
+                }
                 Log.e(TAG, "$op falhou (reason=$reason)")
                 publish { it.copy(groupActive = false, lastError = "createGroup falhou ($reason)") }
             }
         }
+
+    /**
+     * BUSY no createGroup: já existe um grupo no sistema. Pergunta qual é antes de agir:
+     *  - grupo com as nossas credenciais: está ativo, só sincroniza o estado (sem remover,
+     *    para não derrubar um celular conectado);
+     *  - grupo de outro processo (credenciais antigas): remove e recria uma vez.
+     */
+    @Suppress("MissingPermission") // permissão checada em hasP2pPermission() antes da chamada
+    private fun onGroupBusy() {
+        val ch = channel ?: return
+        if (!hasP2pPermission()) return
+        p2pManager.requestGroupInfo(ch) { group ->
+            // Só grupos deste app (padrão DIRECT-…-FreeYourCast) de outro processo. Outros grupos
+            // do sistema (ex.: o da própria TV) não são nossos e não são removidos.
+            val stale = group != null &&
+                group.networkName != groupCredentials.networkName &&
+                OWN_GROUP_SSID.matches(group.networkName ?: "")
+            if (stale && !staleGroupRetried) {
+                staleGroupRetried = true
+                Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
+                removeGroupThen { createGroup() }
+            } else if (stale) {
+                // Grupo de outro processo continua no sistema: não é o nosso grupo.
+                Log.w(TAG, "grupo de outro processo ainda ativo; receptor não está no grupo")
+                publish { it.copy(groupActive = false, lastError = "outro grupo Wi-Fi Direct ativo") }
+            } else {
+                publish { it.copy(groupActive = group != null) }
+            }
+        }
+    }
+
+    /** Remove o grupo do sistema e executa [next] em qualquer resultado. */
+    private fun removeGroupThen(next: () -> Unit) {
+        val ch = channel ?: return
+        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = next()
+            override fun onFailure(reason: Int) {
+                Log.w(TAG, "removeGroup antes de recriar falhou (reason=$reason)")
+                next()
+            }
+        })
+    }
 
     private fun removeGroup() {
         val ch = channel ?: return
@@ -288,21 +374,6 @@ class P2pReceiver(
             }
             override fun onFailure(reason: Int) {
                 Log.w(TAG, "removeGroup falhou (reason=$reason)")
-            }
-        })
-    }
-
-    /** Só no modo ACTIVE: varredura de peers (requer localização em versões antigas). */
-    @SuppressLint("MissingPermission")
-    private fun discoverPeers() {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
-        p2pManager.discoverPeers(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                Log.i(TAG, "descoberta de peers iniciada (modo ACTIVE)")
-            }
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "discoverPeers falhou (reason=$reason)")
             }
         })
     }

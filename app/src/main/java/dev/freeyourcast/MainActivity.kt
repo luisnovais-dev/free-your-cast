@@ -1,6 +1,8 @@
 package dev.freeyourcast
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -12,13 +14,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
-import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import dev.freeyourcast.config.ConfigRepository
-import dev.freeyourcast.config.DiscoveryMode
+import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
+import dev.freeyourcast.receiver.NotificationText
 import dev.freeyourcast.receiver.ReceiverService
 import kotlinx.coroutines.launch
 
@@ -44,10 +46,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
-                .replace(android.R.id.content, SettingsFragment())
+                .replace(R.id.settings_container, SettingsFragment())
                 .commit()
         }
 
@@ -66,15 +69,10 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Operações Wi-Fi Direct exigem NEARBY_WIFI_DEVICES a partir do Android 13.
             wanted += Manifest.permission.NEARBY_WIFI_DEVICES
-            // Localização só quando a descoberta ativa varre peers (modo PASSIVE
-            // não dispara scan nenhum e não usa localização).
-            if (config.discoveryMode == DiscoveryMode.ACTIVE) {
-                wanted += Manifest.permission.ACCESS_FINE_LOCATION
-            }
-        } else {
-            // Até o Android 12 o Wi-Fi Direct exige localização para operar.
-            wanted += Manifest.permission.ACCESS_FINE_LOCATION
         }
+        // A frequência do STA (SCC, C-11) só é exposta por WifiInfo com localização
+        // concedida, em qualquer versão (verificado na TV, API 34: sem ela, "frequência desconhecida").
+        wanted += Manifest.permission.ACCESS_FINE_LOCATION
         val missing = wanted.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -99,14 +97,31 @@ class SettingsFragment : PreferenceFragmentCompat() {
         preferenceManager.sharedPreferencesName = ConfigRepository.PREFS_NAME
         setPreferencesFromResource(R.xml.preferences, rootKey)
 
-        // Lista: mostra a opção selecionada no resumo.
-        findPreference<ListPreference>(ConfigRepository.KEY_DISCOVERY_MODE)
-            ?.summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
+        // SSID e senha do grupo: a senha precisa estar visível para o usuário conectar o celular.
+        // Tocar na senha copia para a área de transferência.
+        val credentials = GroupCredentials.current
+        findPreference<Preference>("groupNetworkName")?.summary = credentials.networkName
+        findPreference<Preference>("groupPassphrase")?.apply {
+            summary = credentials.passphrase
+            setOnPreferenceClickListener {
+                val clipboard = requireContext().getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText(title, credentials.passphrase))
+                Toast.makeText(requireContext(), R.string.pref_passphrase_copied, Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
 
         // Canal de escuta: só aceita número válido (0 = seguir o canal do STA).
         findPreference<EditTextPreference>(ConfigRepository.KEY_P2P_LISTEN_CHANNEL)
             ?.apply {
-                summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                    val value = pref.text?.trim()
+                    if (value.isNullOrEmpty() || value == "0") {
+                        getString(R.string.pref_channel_follow_sta)
+                    } else {
+                        value
+                    }
+                }
                 setOnPreferenceChangeListener { _, newValue ->
                     val channel = (newValue as? String)?.trim()?.toIntOrNull()
                         ?: ConfigRepository.CHANNEL_FOLLOW_STA
@@ -134,7 +149,25 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    private var lastStatus: NotificationText? = null
+    private var lastToastAt = 0L
+
     private fun render(state: ReceiverRuntime.P2pState) {
+        // Aviso na tela quando o estado do grupo muda (a TV não desenha balões de notificação
+        // deste app; o aviso aparece enquanto a tela de Configurações estiver aberta).
+        val status = NotificationText.of(state.running, state.groupActive)
+        val previous = lastStatus
+        lastStatus = status
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (previous != null && previous != status && now - lastToastAt > TOAST_MIN_INTERVAL_MS) {
+            lastToastAt = now
+            val message = when (status) {
+                NotificationText.ACTIVE -> getString(R.string.toast_group_active)
+                NotificationText.WAITING -> getString(R.string.notification_text_waiting)
+                NotificationText.STOPPED -> getString(R.string.notification_text_stopped)
+            }
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        }
         findPreference<Preference>(KEY_STATUS_GROUP)?.summary = when {
             !state.running -> getString(R.string.status_group_off)
             state.groupActive -> getString(R.string.status_group_active, state.networkName ?: "?")
@@ -156,6 +189,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
     }
 
     private companion object {
+        const val TOAST_MIN_INTERVAL_MS = 4_000L
         const val KEY_STATUS_GROUP = "statusGroup"
         const val KEY_STATUS_CHANNEL = "statusChannel"
         const val KEY_STATUS_ADDRESS = "statusAddress"

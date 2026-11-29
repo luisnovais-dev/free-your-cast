@@ -20,6 +20,12 @@ import dev.freeyourcast.miracast.MiracastSinkStub
 import dev.freeyourcast.p2p.P2pReceiver
 import dev.freeyourcast.protocol.Protocol
 import dev.freeyourcast.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground service que mantém o receptor vivo enquanto a TV estiver ligada.
@@ -52,6 +58,9 @@ class ReceiverService : Service() {
             if (key != null) onConfigChanged(key)
         }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateJob: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         config = ConfigRepository.getInstance(this)
@@ -64,6 +73,12 @@ class ReceiverService : Service() {
 
         config.addListener(preferenceListener)
         ReceiverRuntime.setServiceRunning(true)
+        // A notificação segue o estado real do grupo (sobe, cai, muda), não só a configuração.
+        stateJob = serviceScope.launch {
+            ReceiverRuntime.p2pState.collect {
+                updateNotification()
+            }
+        }
         Log.i(TAG, "receptor iniciado")
     }
 
@@ -80,6 +95,8 @@ class ReceiverService : Service() {
     }
 
     override fun onDestroy() {
+        stateJob?.cancel()
+        serviceScope.cancel()
         config.removeListener(preferenceListener)
         protocols.forEach { it.stop() }
         mdns?.stop()
@@ -97,7 +114,6 @@ class ReceiverService : Service() {
         when (key) {
             ConfigRepository.KEY_WIFI_P2P_ENABLE,
             ConfigRepository.KEY_P2P_LISTEN_CHANNEL,
-            ConfigRepository.KEY_DISCOVERY_MODE,
             -> p2p?.applyConfiguration()
 
             ConfigRepository.KEY_SUPPORT_MIRACAST,
@@ -137,22 +153,23 @@ class ReceiverService : Service() {
     // --------------------------------------------------------------- foreground
 
     private fun startInForeground() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.notification_channel_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ),
-            )
-        }
+        val manager = getSystemService(NotificationManager::class.java)
+        // Canal novo com importância padrão: a TV não mostra canais de baixa importância na
+        // sombra de notificações, e a importância de um canal existente não pode ser mudada.
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_receiver)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
+            .setContentText(getString(R.string.notification_text_waiting))
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
 
@@ -164,20 +181,29 @@ class ReceiverService : Service() {
         )
     }
 
+    /** Texto do estado: ativo mostra canal e endereço; os demais, a frase do estado. */
+    private fun statusText(status: NotificationText): String {
+        val state = ReceiverRuntime.p2pState.value
+        return when (status) {
+            NotificationText.ACTIVE -> {
+                val channel = state.channel?.let { "canal $it" } ?: "canal —"
+                getString(R.string.notification_text_active, channel, state.address ?: "—")
+            }
+            NotificationText.WAITING -> getString(R.string.notification_text_waiting)
+            NotificationText.STOPPED -> getString(R.string.notification_text_stopped)
+        }
+    }
+
+
     private fun updateNotification() {
         val state = ReceiverRuntime.p2pState.value
-        val text = if (state.groupActive) {
-            val channel = state.channel?.let { "canal $it" } ?: "canal —"
-            getString(R.string.notification_text_active, channel, state.address ?: "—")
-        } else {
-            getString(R.string.notification_text)
-        }
+        val text = statusText(NotificationText.of(state.running, state.groupActive))
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_receiver)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(text)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
         getSystemService(NotificationManager::class.java)
@@ -186,7 +212,8 @@ class ReceiverService : Service() {
 
     companion object {
         private const val TAG = "ReceiverService"
-        private const val CHANNEL_ID = "receiver"
+        private const val CHANNEL_ID = "receiver_status"
+        private const val LEGACY_CHANNEL_ID = "receiver"
         private const val NOTIFICATION_ID = 42
 
         const val ACTION_RELOAD = "dev.freeyourcast.action.RELOAD"

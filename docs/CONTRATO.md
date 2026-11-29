@@ -139,7 +139,7 @@ Formato: `C-nn: enunciado — verificação.` Os limiares numéricos vêm todos 
 
 ### 4.5 Permissões, boot e processo
 
-- **C-23:** O app deve declarar apenas as permissões necessárias aos requisitos acima (`NEARBY_WIFI_DEVICES` ou equivalentes, localização quando exigida pela descoberta P2P no Android-alvo, notificação de foreground service onde aplicável — a validar por nível de API alvo).
+- **C-23:** O app deve declarar apenas as permissões necessárias aos requisitos acima: `NEARBY_WIFI_DEVICES` (Android 13+), localização fina (`ACCESS_FINE_LOCATION`) em todas as versões, porque a frequência do STA (`WifiInfo`, base do SCC, C-11) só é exposta com ela (verificado na TV, API 34), e notificação de foreground service. Emenda de produto aceita pelo mantenedor na PR #8.
 
 - **C-24:** Um receiver de boot (ou foreground service iniciado no boot) deve subir o receptor em **<60 s após o boot** (a validar: janela exata), sem exigir interação do usuário.
 
@@ -194,10 +194,10 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-01 grupo em boot, passivo, canal do STA | `boot/BootReceiver` → `receiver/ReceiverService` → `p2p/P2pReceiver.createGroup` | concreto |
 | C-02 ≥95% pings em repouso | `p2p/P2pReceiver` (escuta passiva) + verificação | hw |
 | C-03 ≥90% pings em sessão | `p2p/P2pReceiver` + verificação | hw |
-| C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver.discoverPeers` (só ACTIVE) + `config.discoveryMode` | concreto |
+| C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver` sem `discoverPeers` no start; modo ativo removido da configuração (#2) | concreto |
 | C-05 auto-recuperação sem reiniciar | `p2p/P2pReceiver.handleConnectionChanged` (recria grupo) | concreto |
 | C-06 acompanhar troca de canal do STA | `p2p/P2pReceiver.resolveOperatingFrequencyMhz` (a validar: listener de troca) | parcial |
-| C-07 sem descoberta ativa sem ação+aviso | `config.discoveryMode` + `MainActivity` (aviso) | parcial |
+| C-07 sem descoberta ativa sem ação+aviso | modo ativo removido da configuração; varredura temporária com aviso em #6 | parcial |
 | C-08 reassociação ~3 s | `p2p/P2pReceiver.handleConnectionChanged` + hw | hw |
 | C-09 configs editáveis e persistidas | `config/ConfigRepository` + `MainActivity` + `res/xml/preferences.xml` | concreto |
 | C-10 padrão ligado, sem onboarding | `config/ConfigRepository` (defaults `true`) | concreto |
@@ -213,7 +213,7 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-20 DLNA SSDP/SOAP | `dlna/DlnaRenderer` | stub |
 | C-21 nenhum dado fora da LAN | arquitetura (stubs sem rede externa) + captura | hw |
 | C-22 falha de um endpoint não derruba os demais | `protocol/Protocol` + `receiver/ReceiverService` | parcial |
-| C-23 só permissões necessárias | `AndroidManifest.xml` + `MainActivity` (gating) | concreto |
+| C-23 só permissões necessárias | `AndroidManifest.xml` + `MainActivity` (localização só em Android 12 ou inferior; na varredura temporária, #6) | concreto |
 | C-24 boot → receptor em <60 s | `boot/BootReceiver` | concreto |
 | C-25 foreground service visível | `receiver/ReceiverService` | concreto |
 | C-26 force-stop limpo | ciclo de vida do serviço | parcial |

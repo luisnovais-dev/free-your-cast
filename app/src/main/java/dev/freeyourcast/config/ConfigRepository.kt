@@ -2,6 +2,8 @@ package dev.freeyourcast.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -10,20 +12,18 @@ import kotlinx.coroutines.flow.asSharedFlow
 /**
  * Modo de descoberta de peers Wi-Fi Direct.
  *
- * PASSIVE (padrão): o grupo é criado no canal do STA e o receptor fica em
+ * Único modo: PASSIVE. O grupo é criado no canal do STA e o receptor fica em
  *   escuta passiva. Nenhum scan de peers é disparado — o remetente é quem
- *   inicia a conexão, então o scan ativo só desperdiça rádio e pode derrubar
- *   a associação do STA em SoCs de rádio único.
- * ACTIVE: além do grupo, o receptor dispara descoberta de peers de tempos em
- *   tempos. Exige localização concedida em versões antigas do Android.
+ *   inicia a conexão, então o scan só desperdiça rádio e pode derrubar a
+ *   associação do STA em SoCs de rádio único. A descoberta ativa temporária é
+ *   ticket próprio (#6), e não é um modo persistido.
  */
 enum class DiscoveryMode {
-    PASSIVE,
-    ACTIVE;
+    PASSIVE;
 
     companion object {
-        fun fromRaw(raw: String?): DiscoveryMode =
-            entries.firstOrNull { it.name == raw } ?: PASSIVE
+        /** A descoberta ativa não é mais um modo persistido: qualquer valor salvo volta a passivo. */
+        fun fromRaw(@Suppress("UNUSED_PARAMETER") raw: String?): DiscoveryMode = PASSIVE
     }
 }
 
@@ -61,6 +61,9 @@ class ConfigRepository private constructor(context: Context) {
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(changeListener)
+        // Versões anteriores gravavam o modo ativo; ele nunca volta sozinho.
+        val legacy = ConfigMigration.legacyKeysToRemove(prefs.all.keys)
+        if (legacy.isNotEmpty()) prefs.edit { legacy.forEach { remove(it) } }
     }
 
     /** Registro manual (o serviço registra/desregistra junto com o ciclo de vida). */
@@ -77,49 +80,54 @@ class ConfigRepository private constructor(context: Context) {
     /** Liga/desliga a criação do grupo Wi-Fi Direct em escuta passiva. */
     var wifiP2PEnable: Boolean
         get() = prefs.getBoolean(KEY_WIFI_P2P_ENABLE, true)
-        set(value) = prefs.edit().putBoolean(KEY_WIFI_P2P_ENABLE, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_WIFI_P2P_ENABLE, value) }
 
     /**
      * Canal de escuta do grupo. 0 = automático (segue o canal do STA — SCC).
      * Qualquer valor fixo é convertido em frequência antes de criar o grupo.
+     * Lido pelo [ListenChannelParser]: aceita String (gravada pela UI) e Int; nunca `getInt` direto.
      */
     var p2pListenChannel: Int
-        get() = prefs.getInt(KEY_P2P_LISTEN_CHANNEL, CHANNEL_FOLLOW_STA)
-        set(value) = prefs.edit().putInt(KEY_P2P_LISTEN_CHANNEL, value).apply()
-
-    var discoveryMode: DiscoveryMode
-        get() = DiscoveryMode.fromRaw(prefs.getString(KEY_DISCOVERY_MODE, DiscoveryMode.PASSIVE.name))
-        set(value) = prefs.edit().putString(KEY_DISCOVERY_MODE, value.name).apply()
+        get() {
+            val raw = prefs.all[KEY_P2P_LISTEN_CHANNEL]
+            val channel = ListenChannelParser.parse(raw)
+            if (raw != null && channel == CHANNEL_FOLLOW_STA && raw.toString().trim() != "0") {
+                Log.w(TAG, "canal de escuta inválido ($raw); seguindo o canal do STA")
+            }
+            return channel
+        }
+        set(value) = prefs.edit { putString(KEY_P2P_LISTEN_CHANNEL, value.toString()) }
 
     // ---------------------------------------------------------------- Protocolos
 
     var supportMiracast: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_MIRACAST, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_MIRACAST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_MIRACAST, value) }
 
     /** Mostra a chave (switch) de espelhamento do protocolo Miracast na UI. */
     var miracastDefaultSwitch: Boolean
         get() = prefs.getBoolean(KEY_MIRACAST_DEFAULT_SWITCH, true)
-        set(value) = prefs.edit().putBoolean(KEY_MIRACAST_DEFAULT_SWITCH, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_MIRACAST_DEFAULT_SWITCH, value) }
 
     var supportAirplay: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_AIRPLAY, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_AIRPLAY, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_AIRPLAY, value) }
 
     var supportCast: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_CAST, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_CAST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_CAST, value) }
 
     var supportDlna: Boolean
         get() = prefs.getBoolean(KEY_SUPPORT_DLNA, true)
-        set(value) = prefs.edit().putBoolean(KEY_SUPPORT_DLNA, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SUPPORT_DLNA, value) }
 
     /** Anuncia os serviços do receptor via mDNS/DNS-SD na LAN. */
     var advertiseMdns: Boolean
         get() = prefs.getBoolean(KEY_ADVERTISE_MDNS, true)
-        set(value) = prefs.edit().putBoolean(KEY_ADVERTISE_MDNS, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_ADVERTISE_MDNS, value) }
 
     companion object {
+        private const val TAG = "ConfigRepository"
         const val PREFS_NAME = "receiver_config"
 
         const val KEY_WIFI_P2P_ENABLE = "wifiP2PEnable"
@@ -144,4 +152,10 @@ class ConfigRepository private constructor(context: Context) {
                 instance ?: ConfigRepository(context).also { instance = it }
             }
     }
+}
+
+/** Chaves gravadas por versões anteriores que nunca voltam a ser lidas. Pura, para teste. */
+object ConfigMigration {
+    fun legacyKeysToRemove(present: Collection<String>): Set<String> =
+        present.filter { it == ConfigRepository.KEY_DISCOVERY_MODE }.toSet()
 }

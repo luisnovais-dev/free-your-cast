@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "dev.freeyourcast"
-        // 24 cobre TVs white-label antigas; a criação de grupo com frequência
-        // explícita (Wi-Fi Direct) exige API 29 e tem fallback abaixo disso.
+        // 29: a criação de grupo com frequência explícita (WifiP2pConfig.Builder)
+        // exige API 29. Abaixo disso não há caminho de SCC, então não suportamos.
         minSdk = 29
         targetSdk = 34
         versionCode = 1
@@ -59,4 +59,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Robolectric: roda o WifiP2pConfig.Builder real na JVM (testes do caminho do grupo).
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

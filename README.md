@@ -34,8 +34,8 @@ That last one is not cosmetic. On the low-cost Wi-Fi chips in these TVs, the wro
 
 - **Miracast that's always available.** The Wi-Fi Direct group comes up at boot in passive listen — a phone finds the TV any time, no app to open first.
 - **Your network stays up.** The P2P group runs on the *same channel as your router*, so the single radio never has to leave your Wi-Fi. Internet works during mirroring, not just before and after.
-- **AirPlay, Google Cast and DLNA too.** One receiver for iOS, macOS, Android and anything that casts or pushes media over UPnP.
-- **Every setting is a switch.** Radio channel, passive vs. active discovery, each protocol on/off — all visible in a plain settings screen, all persisted. Nothing is a magic constant buried in code.
+- **AirPlay, Google Cast and DLNA (planned).** One receiver for iOS, macOS, Android and anything that casts or pushes media over UPnP. These protocols are not implemented yet.
+- **Settings are visible.** The radio channel and each protocol on/off are in a plain settings screen, and persisted. The active discovery mode is not a setting: it is planned as a temporary action, off by default.
 - **Nothing leaves your network.** No telemetry, no analytics, no crash reporting, no cloud, no account, no ads. The protocols are local; so is everything else.
 - **Open source and auditable.** Read the code that runs on your TV. Fork it, verify it, build it yourself.
 
@@ -122,7 +122,7 @@ Honest state of the build:
 | Project scaffold, process, CI | done — `lint` + `test` + `build` pass in CI |
 | Behaviour contract ([`docs/CONTRATO.md`](docs/CONTRATO.md)) | written — 30 requirements, traceability to code |
 | App skeleton: boot receiver, foreground service, settings UI | **builds** — APK produced |
-| Wi-Fi Direct group on STA channel (passive listen) | implemented (`P2pReceiver`) + unit tests |
+| Wi-Fi Direct group on STA channel (passive listen) | implemented (`P2pReceiver`); not yet validated on the reference TV, and no unit tests for the P2P code yet |
 | Miracast sink | stub |
 | AirPlay / Cast / DLNA | stubs |
 

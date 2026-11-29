@@ -1,73 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Todas as chaves do contrato expostas na UI.
-  Os android:key devem bater com as constantes de ConfigRepository.
+  Telas e ordem do mock aprovado (Configurações). Os android:key devem bater com
+  as constantes de ConfigRepository. Linhas sem função ainda (Nome de descoberta,
+  Tema, Idioma, Backup) e protocolos não implementados ficam desabilitadas.
 -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <PreferenceCategory android:title="@string/pref_category_p2p">
 
-        <SwitchPreferenceCompat
+        <EditTextPreference
+            android:defaultValue="0"
+            android:key="p2pListenChannel"
+            android:title="@string/pref_p2p_channel_title" />
+
+        <Preference
+            android:enabled="false"
+            android:persistent="false"
+            android:summary="@string/pref_discovery_name_value"
+            android:title="@string/pref_discovery_name_title" />
+
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
             android:key="wifiP2PEnable"
             android:summary="@string/pref_wifi_p2p_enable_summary"
             android:title="@string/pref_wifi_p2p_enable_title" />
 
-        <EditTextPreference
-            android:defaultValue="0"
-            android:key="p2pListenChannel"
-            android:summary="@string/pref_p2p_channel_summary"
-            android:title="@string/pref_p2p_channel_title" />
+        <Preference
+            android:key="groupNetworkName"
+            android:persistent="false"
+            android:title="@string/pref_group_network_title" />
 
-        <ListPreference
-            android:defaultValue="PASSIVE"
-            android:entries="@array/discovery_mode_entries"
-            android:entryValues="@array/discovery_mode_values"
-            android:key="discoveryMode"
-            android:summary="@string/pref_discovery_mode_summary"
-            android:title="@string/pref_discovery_mode_title" />
+        <Preference
+            android:key="groupPassphrase"
+            android:persistent="false"
+            android:title="@string/pref_group_passphrase_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_category_appearance">
+
+        <Preference
+            android:enabled="false"
+            android:persistent="false"
+            android:summary="@string/pref_theme_value"
+            android:title="@string/pref_theme_title" />
+
+        <Preference
+            android:enabled="false"
+            android:persistent="false"
+            android:summary="@string/pref_language_value"
+            android:title="@string/pref_language_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_category_data">
+
+        <Preference
+            android:enabled="false"
+            android:persistent="false"
+            android:summary="@string/pref_status_soon"
+            android:title="@string/pref_backup_title" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/pref_category_protocols">
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
             android:key="supportMiracast"
             android:summary="@string/pref_support_miracast_summary"
             android:title="@string/pref_support_miracast_title" />
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
             android:key="miracastDefaultSwitch"
             android:summary="@string/pref_miracast_switch_summary"
             android:title="@string/pref_miracast_switch_title" />
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
+            android:enabled="false"
             android:key="supportAirplay"
-            android:summary="@string/pref_support_airplay_summary"
+            android:summary="@string/pref_status_soon"
             android:title="@string/pref_support_airplay_title" />
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
+            android:enabled="false"
             android:key="supportCast"
-            android:summary="@string/pref_support_cast_summary"
+            android:summary="@string/pref_status_soon"
             android:title="@string/pref_support_cast_title" />
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
+            android:enabled="false"
             android:key="supportDlna"
-            android:summary="@string/pref_support_dlna_summary"
+            android:summary="@string/pref_status_soon"
             android:title="@string/pref_support_dlna_title" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/pref_category_discovery">
 
-        <SwitchPreferenceCompat
+        <dev.freeyourcast.ui.ToggleSwitchPreference
             android:defaultValue="true"
+            android:enabled="false"
             android:key="advertiseMdns"
-            android:summary="@string/pref_advertise_mdns_summary"
+            android:summary="@string/pref_status_soon"
             android:title="@string/pref_advertise_mdns_title" />
     </PreferenceCategory>
 
