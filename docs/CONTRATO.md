@@ -91,7 +91,7 @@ Formato: `C-nn: enunciado — verificação.` Os limiares numéricos vêm todos 
 - **C-05:** Toda saída de rede detectada deve ser auto-recuperável **sem reiniciar o app**.
   *Verificação:* provocar a saída (ex.: descoberta ativa, se habilitada) e confirmar que, encerrada a causa, o tráfego volta sozinho; meta de recuperação ≤5 s após o fim da causa (a validar).
 
-- **C-06:** Se o STA trocar de canal, o grupo P2P deve acompanhá-lo sem derrubar a sessão por mais de uma vez (a validar: limite exato de interrupção).
+- **C-06:** Se o STA trocar de canal, o grupo P2P deve acompanhá-lo sem derrubar a sessão por mais de uma vez. Limite definido na issue #3 (decisão D2): no máximo uma interrupção por troca. Medido em 2026-11-29 na TV de referência: cerca de 12 a 13 s sem Wi-Fi, com reassociação no novo canal (ver [`devices/hq-hqs32nkhm.md`](devices/hq-hqs32nkhm.md)).
 
 - **C-07:** O app não pode iniciar descoberta ativa (varredura multi-canal) sem ação explícita do usuário e sem exibir o aviso de risco de queda de rede.
   *Verificação:* inspeção do fluxo de UI + conferência de logs: nenhum `p2p_find` multi-canal sem ação do usuário.
@@ -196,7 +196,7 @@ esqueleto; **stub** = interface + `TODO(docs/CONTRATO.md)`; **hw** = verificaç�
 | C-03 ≥90% pings em sessão | `p2p/P2pReceiver` + verificação | hw |
 | C-04 sem `channels[14]` em passivo | `p2p/P2pReceiver` sem `discoverPeers` no start; modo ativo removido da configuração (#2) | concreto |
 | C-05 auto-recuperação sem reiniciar | `p2p/P2pReceiver.handleConnectionChanged` (recria grupo) | concreto |
-| C-06 acompanhar troca de canal do STA | `p2p/P2pReceiver.resolveOperatingFrequencyMhz` (a validar: listener de troca) | parcial |
+| C-06 acompanhar troca de canal do STA | `p2p/P2pReceiver` (`NetworkCallback` + `reevaluate`) e `p2p/ChannelPolicy.decide` | concreto (medição em aparelho na #4) |
 | C-07 sem descoberta ativa sem ação+aviso | modo ativo removido da configuração; varredura temporária com aviso em #6 | parcial |
 | C-08 reassociação ~3 s | `p2p/P2pReceiver.handleConnectionChanged` + hw | hw |
 | C-09 configs editáveis e persistidas | `config/ConfigRepository` + `MainActivity` + `res/xml/preferences.xml` | concreto |

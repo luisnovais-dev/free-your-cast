@@ -133,3 +133,28 @@ recursos do fabricante no boot. **Não faz parte do app**: é configuração do 
 
 Sem essa entrada, o receptor não sobe sozinho após reinício neste aparelho. Os apps concorrentes
 (MaxShare e Kindlink) não foram alterados: o tratamento deles está no ticket #18, opt-in.
+
+## Medições do receptor (2026-11-29, issue #3)
+
+Medidas feitas com o receptor deste app instalado e o app de fábrica ativo. Sem BSSID, SSID do roteador
+nem MAC neste documento.
+
+**Boot, STA sem frequência.** Após `adb reboot`, o receptor leu o STA antes da associação: `frequência do
+STA desconhecida` cerca de 49 s após o boot do kernel. O `wpa_supplicant` ainda configurava o canal 1 nesse
+instante. Não medido em outros boots.
+
+**Grupo do fabricante no boot.** O app de fábrica (`com.screenshare.platform`) criou grupo
+`DIRECT-…[TV] HQS32NKHM` em 2412 MHz, antes do `createGroup` do receptor, que falhou com `reason=0`. O
+grupo no ar, nesse boot, não era do receptor deste app. A coincidência de canal com o STA foi por acaso.
+
+**Troca de canal do roteador, com a TV ligada.**
+- Canal 1 para canal 6 (2412 para 2437 MHz): `CTRL-EVENT-DISCONNECTED` às 17:05:10, STA em 2437 com
+  `wpa_state=COMPLETED` até 17:05:22. Perda de Wi-Fi de cerca de 12 a 13 s, medida pelos logs, não cronometrada.
+  O grupo do fabricante foi recriado em 2437 às 17:05:23.
+- Canal 6 para canal 1: STA em 2412 com `wpa_state=COMPLETED` às 17:11:18. A queda não foi capturada (logs
+  limpos antes da troca, leitura começou depois). Grupo do fabricante recriado em 2412 às 17:11:22.
+- Nas duas trocas, o receptor deste app leu `frequência do STA desconhecida` na reconexão.
+
+**Desativação do MaxShare e do Kindlink (`pm disable-user --user 0`).** Teste de reversibilidade, sem
+mudança permanente. Após `reboot`, os dois voltaram a ativos (`pm list packages -e`). Remediação manual por
+desativação não persiste neste aparelho, então o tratamento depende do ticket #18.
