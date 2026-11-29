@@ -199,4 +199,14 @@ class GroupStateMachineTest {
         val second = m.onForeignGroup(gen, alreadyRetried = true)
         assertTrue(second.single() is GroupEffect.Publish)
     }
+
+    @Test
+    fun `BUSY por grupo alheio agenda nova leitura em 60 s e nao remove o grupo (liveness)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, busyCode, busy = true)
+        val effects = m.onOtherGroup(gen)
+        assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L), GroupEffect.Publish("outro grupo Wi-Fi Direct ativo")).toSet(), effects.toSet())
+        assertTrue(effects.none { it is GroupEffect.RemoveGroup })
+    }
 }

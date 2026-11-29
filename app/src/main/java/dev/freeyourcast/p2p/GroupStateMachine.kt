@@ -128,6 +128,20 @@ internal class GroupStateMachine {
         return reevaluate(desired)
     }
 
+    /**
+     * BUSY e o grupo no sistema não é nosso nem de outro processo deste app (ex.: o do
+     * fabricante). Não removemos: agenda nova leitura na cadência de espera (60 s).
+     */
+    fun onOtherGroup(generationOfCall: Int): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
+        if (retryScheduled) return emptyList()
+        retryScheduled = true
+        return listOf(
+            GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"),
+            GroupEffect.ScheduleRetry(ChannelPolicy.WAIT_INTERVAL_MS),
+        )
+    }
+
     /** O sistema tem um grupo de outro processo deste app. Remove uma vez; depois, só informa. */
     fun onForeignGroup(generationOfCall: Int, alreadyRetried: Boolean): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()

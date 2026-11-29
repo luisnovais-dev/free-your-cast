@@ -383,7 +383,13 @@ class P2pReceiver(
                     execute(machine.onForeignGroup(effect.generation, alreadyRetried = false))
                 }
 
-                else -> publish { it.copy(groupActive = group != null) }
+                else -> {
+                    // Grupo alheio (ex.: do fabricante) ocupa o lugar: não removemos, tentamos de novo depois.
+                    if (effect.generation == machine.generation) {
+                        execute(machine.onOtherGroup(effect.generation))
+                    }
+                    publish { it.copy(groupActive = group != null) }
+                }
             }
         }
     }
