@@ -127,7 +127,7 @@ recursos do fabricante no boot. **Não faz parte do app**: é configuração do 
   (`2026-11-29 01:42:59`). Versão alterada: md5 `08446831…`.
 - Pré-requisito para aplicar: `adb root` e `adb remount` (partição `/vendor` fica `ro` por padrão).
 - Reversão: `cat /data/local/tmp/hi_lowram_config.orig.xml > /vendor/etc/hi_lowram_config.xml` com
-  `remount`, depois `touch -r` com o mesmo arquivo, e reboot.
+  `remount`, depois `touch -r /data/local/tmp/hi_lowram_config.orig.xml /vendor/etc/hi_lowram_config.xml` (mtime original), e reboot.
 - Validação: após reboot, o processo do app estava ativo e o grupo tinha subido, sem `force-stop`
   no log do boot.
 

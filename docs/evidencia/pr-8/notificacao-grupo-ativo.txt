@@ -1,4 +1,6 @@
-Notificação do receptor (dumpsys notification, TV HQS32NKHM, API 34), commit do build instalado:
-A sombra de notificações da TV não lista notificações contínuas de baixa importância; a notificação está postada (id=42, canal receiver).
+Notificação do receptor no HEAD desta revisão (commit do build instalado), dumpsys notification no aparelho de referência (HQS32NKHM, API 34).
+Canal: receiver_status (importância padrão). A sombra de notificações desta TV não lista notificações de terceiros (ver sombra-notificacoes-tv.png).
+Estado capturado: grupo ativo (toggle ligado).
+  NotificationRecord(0x0126d3b9: pkg=dev.freeyourcast user=UserHandle{0} id=42 tag=null importance=3 key=0|dev.freeyourcast|42|null|10100: Notification(channel=receiver_status shortcut=null contentVie
   android.title=String (Receptor de espelhamento ativo)
   android.text=String (canal 1 · 192.168.49.1)

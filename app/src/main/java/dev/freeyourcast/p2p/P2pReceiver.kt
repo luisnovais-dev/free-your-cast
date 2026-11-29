@@ -343,6 +343,10 @@ class P2pReceiver(
                 staleGroupRetried = true
                 Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
                 removeGroupThen { createGroup() }
+            } else if (stale) {
+                // Grupo de outro processo continua no sistema: não é o nosso grupo.
+                Log.w(TAG, "grupo de outro processo ainda ativo; receptor não está no grupo")
+                publish { it.copy(groupActive = false, lastError = "outro grupo Wi-Fi Direct ativo") }
             } else {
                 publish { it.copy(groupActive = group != null) }
             }

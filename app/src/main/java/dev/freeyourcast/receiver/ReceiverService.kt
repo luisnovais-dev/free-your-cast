@@ -75,7 +75,7 @@ class ReceiverService : Service() {
         ReceiverRuntime.setServiceRunning(true)
         // A notificação segue o estado real do grupo (sobe, cai, muda), não só a configuração.
         stateJob = serviceScope.launch {
-            ReceiverRuntime.p2pState.collect { state ->
+            ReceiverRuntime.p2pState.collect {
                 updateNotification()
             }
         }

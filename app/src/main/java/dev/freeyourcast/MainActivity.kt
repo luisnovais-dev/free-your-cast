@@ -150,6 +150,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
     }
 
     private var lastStatus: NotificationText? = null
+    private var lastToastAt = 0L
 
     private fun render(state: ReceiverRuntime.P2pState) {
         // Aviso na tela quando o estado do grupo muda (a TV não desenha balões de notificação
@@ -157,7 +158,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
         val status = NotificationText.of(state.running, state.groupActive)
         val previous = lastStatus
         lastStatus = status
-        if (previous != null && previous != status) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (previous != null && previous != status && now - lastToastAt > TOAST_MIN_INTERVAL_MS) {
+            lastToastAt = now
             val message = when (status) {
                 NotificationText.ACTIVE -> getString(R.string.toast_group_active)
                 NotificationText.WAITING -> getString(R.string.notification_text_waiting)
@@ -186,6 +189,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
     }
 
     private companion object {
+        const val TOAST_MIN_INTERVAL_MS = 4_000L
         const val KEY_STATUS_GROUP = "statusGroup"
         const val KEY_STATUS_CHANNEL = "statusChannel"
         const val KEY_STATUS_ADDRESS = "statusAddress"
