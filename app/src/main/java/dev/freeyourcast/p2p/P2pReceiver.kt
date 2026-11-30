@@ -209,7 +209,18 @@ class P2pReceiver(
         // O canal só fecha depois que a remoção do próprio grupo termina (a checagem é assíncrona).
         val closing = channel
         channel = null
-        removeOwnGroup(closing) { closing?.close() }
+        if (closing != null) {
+            // Prazo de segurança (F-L4): se o sistema não responder, o canal fecha mesmo assim.
+            var closed = false
+            val closeOnce = {
+                if (!closed) {
+                    closed = true
+                    closing.close()
+                }
+            }
+            handler.postDelayed({ closeOnce() }, GroupStateMachine.WATCHDOG_MS)
+            removeOwnGroup(closing) { closeOnce() }
+        }
         publish {
             it.copy(
                 running = false,
@@ -329,11 +340,15 @@ class P2pReceiver(
                 }
                 is GroupEffect.ScheduleSettle -> {
                     handler.removeCallbacks(settleRunnable)
+                    settleBurstStartMs = null
                     handler.postDelayed(settleRunnable, effect.delayMs)
                 }
                 GroupEffect.CancelTimers -> {
                     handler.removeCallbacks(retryRunnable)
+                    // Remover o runnable sem zerar a rajada deixaria o teto (F-L3) bloqueando
+                    // todas as reavaliações seguintes (F-M1).
                     handler.removeCallbacks(settleRunnable)
+                    settleBurstStartMs = null
                 }
                 is GroupEffect.RequestGroupInfo -> requestGroupInfo(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
