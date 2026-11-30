@@ -235,15 +235,6 @@ class P2pReceiver(
 
     // ------------------------------------------------------------ Wi-Fi Direct
 
-    /** Fecha e reabre o canal Wi-Fi Direct. Usado quando o sistema responde ERROR ao criar o grupo. */
-    private fun renewChannel() {
-        val old = channel ?: return
-        channel = null
-        runCatching { old.close() }
-        ensureChannel()
-        Log.i(TAG, "canal Wi-Fi Direct reaberto após ERROR")
-    }
-
     private fun ensureChannel() {
         if (channel != null) return
         channel = p2pManager.initialize(appContext, appContext.mainLooper, channelListener)
@@ -450,8 +441,6 @@ class P2pReceiver(
 
             override fun onFailure(reason: Int) {
                 Log.e(TAG, "createGroup falhou (reason=$reason)")
-                // ERROR logo após o boot persistiu no mesmo canal; reabrir o canal resolveu no app (30/11).
-                if (reason == WifiP2pManager.ERROR) renewChannel()
                 execute(
                     machine.onCreateFailed(
                         effect.generation,
