@@ -55,4 +55,18 @@
     <string name="toggle_on">Ligado</string>
     <string name="toggle_off">Desligado</string>
     <string name="toast_group_active">Grupo Wi-Fi Direct ativo</string>
+    <string name="pref_category_concurrent">Receptores concorrentes</string>
+    <string name="pref_concurrent_receiver_title">Receptor deste app</string>
+    <string name="pref_concurrent_receiver_summary">Desativa os receptores concorrentes do fabricante</string>
+    <string name="pref_concurrent_state_enabled">Ativo</string>
+    <string name="pref_concurrent_state_disabled">Desativado</string>
+    <string name="pref_concurrent_state_disabled_by_app">Desativado pelo app</string>
+    <string name="pref_concurrent_state_missing">Não instalado</string>
+    <string name="pref_concurrent_state_unavailable">Conexão ADB local indisponível</string>
+    <string name="confirm_receiver_title">Ativar Receptor deste app?</string>
+    <string name="confirm_receiver_body">O app vai desativar o MaxShare, a plataforma de espelhamento do fabricante e o Kindlink, e reaplicar a desativação sempre que eles voltarem a ficar ativos.</string>
+    <string name="confirm_receiver_yes">Ativar</string>
+    <string name="confirm_receiver_yes_detail">O app é o receptor de espelhamento desta TV</string>
+    <string name="confirm_receiver_no">Manter o fabricante</string>
+    <string name="confirm_receiver_no_detail">Nenhum pacote do fabricante é alterado</string>
 </resources>

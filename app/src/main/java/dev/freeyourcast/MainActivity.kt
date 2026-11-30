@@ -1,6 +1,7 @@
 package dev.freeyourcast
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -14,9 +15,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
+import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import dev.freeyourcast.concurrent.AdbCommands
+import dev.freeyourcast.concurrent.ConcurrentReceivers
+import dev.freeyourcast.concurrent.LocalAdb
+import dev.freeyourcast.concurrent.PackageState
+import dev.freeyourcast.concurrent.PackageStates
 import dev.freeyourcast.config.ConfigRepository
+import dev.freeyourcast.ui.ConfirmReceiverActivity
+import java.io.File
 import dev.freeyourcast.p2p.GroupCredentials
 import dev.freeyourcast.p2p.RadioChannels
 import dev.freeyourcast.receiver.ReceiverRuntime
@@ -93,6 +103,15 @@ class MainActivity : AppCompatActivity() {
  */
 class SettingsFragment : PreferenceFragmentCompat() {
 
+    private var pendingReceiverPref: SwitchPreferenceCompat? = null
+
+    private val confirmLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) pendingReceiverPref?.isChecked = true
+        pendingReceiverPref = null
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.sharedPreferencesName = ConfigRepository.PREFS_NAME
         setPreferencesFromResource(R.xml.preferences, rootKey)
@@ -107,6 +126,30 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 val clipboard = requireContext().getSystemService(ClipboardManager::class.java)
                 clipboard.setPrimaryClip(ClipData.newPlainText(title, credentials.passphrase))
                 Toast.makeText(requireContext(), R.string.pref_passphrase_copied, Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
+
+        // Receptores concorrentes (issue #18): ao escolher o modo do app, pede confirmação antes.
+        val concurrentCategory = findPreference<PreferenceCategory>("concurrentCategory")
+        ConcurrentReceivers.ALL.forEach { receiver ->
+            concurrentCategory?.addPreference(
+                Preference(requireContext()).apply {
+                    key = "concurrentStatus.${receiver.packageName}"
+                    title = receiver.label
+                    summary = getString(R.string.status_unknown)
+                    isPersistent = false
+                    isSelectable = false
+                },
+            )
+        }
+        findPreference<SwitchPreferenceCompat>(ConfigRepository.KEY_CONCURRENT_RECEIVER)?.setOnPreferenceChangeListener { pref, newValue ->
+            if (newValue == true) {
+                // Ligar pede confirmação na tela própria; o seletor só liga se ela devolver "Ativar".
+                pendingReceiverPref = pref as SwitchPreferenceCompat
+                confirmLauncher.launch(Intent(requireContext(), ConfirmReceiverActivity::class.java))
+                false
+            } else {
                 true
             }
         }
@@ -143,10 +186,47 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onResume() {
         super.onResume()
+        refreshConcurrentStatus()
         render(ReceiverRuntime.p2pState.value)
         viewLifecycleOwner.lifecycleScope.launch {
             ReceiverRuntime.p2pState.collect { render(it) }
         }
+    }
+
+    /** Estado de cada pacote, lido do adbd local em segundo plano. Falha vira texto curto. */
+    private fun refreshConcurrentStatus() {
+        val context = requireContext().applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        // Só o contexto da aplicação na thread de fundo: a Fragment não é usada fora da thread principal.
+        val appContext = context
+        val byApp = ConfigRepository.getInstance(context).concurrentReceiver
+        Thread({
+            val result: Map<String, String> = runCatching {
+                val adb = LocalAdb(File(context.filesDir, "adb"))
+                val enabled = adb.run(AdbCommands.LIST_ENABLED).output
+                val disabled = adb.run(AdbCommands.LIST_DISABLED).output
+                ConcurrentReceivers.ALL.associate { receiver ->
+                    val label = when (PackageStates.stateOf(receiver.packageName, enabled, disabled)) {
+                        PackageState.ENABLED -> appContext.getString(R.string.pref_concurrent_state_enabled)
+                        // "pelo app" só quando o seletor está ligado: no modo Fabricante o app não desativa nada.
+                        PackageState.DISABLED -> appContext.getString(
+                            if (byApp) R.string.pref_concurrent_state_disabled_by_app else R.string.pref_concurrent_state_disabled,
+                        )
+                        PackageState.MISSING -> appContext.getString(R.string.pref_concurrent_state_missing)
+                    }
+                    receiver.packageName to label
+                }
+            }.getOrElse {
+                val unavailable = appContext.getString(R.string.pref_concurrent_state_unavailable)
+                ConcurrentReceivers.ALL.associate { it.packageName to unavailable }
+            }
+            main.post {
+                if (!isAdded || view == null) return@post
+                result.forEach { (pkg, text) ->
+                    findPreference<Preference>("concurrentStatus.$pkg")?.summary = text
+                }
+            }
+        }, "concurrent-status").apply { isDaemon = true }.start()
     }
 
     private var lastStatus: NotificationText? = null

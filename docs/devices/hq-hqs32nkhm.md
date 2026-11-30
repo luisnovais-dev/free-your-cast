@@ -158,3 +158,27 @@ grupo no ar, nesse boot, não era do receptor deste app. A coincidência de cana
 **Desativação do MaxShare e do Kindlink (`pm disable-user --user 0`).** Teste de reversibilidade, sem
 mudança permanente. Após `reboot`, os dois voltaram a ativos (`pm list packages -e`). Remediação manual por
 desativação não persiste neste aparelho, então o tratamento depende do ticket #18.
+
+## Receptores concorrentes: modo "Receptor deste app" (issue #18)
+
+Na tela de Configurações, a categoria **Receptores concorrentes** escolhe o modo:
+
+- **Fabricante** (padrão): o app não altera nenhum pacote do fabricante.
+- **Receptor deste app**: ao confirmar a troca, o app desativa os pacotes da lista (MaxShare,
+  `com.screenshare.platform` e Kindlink) e reaplica a desativação sempre que os encontrar ativos,
+  no boot e a cada 60 s, com backoff em caso de falha.
+
+Pré-requisito: a chave do app precisa estar autorizada no adbd da TV. Na primeira vez, aceite o
+prompt de depuração na TV com o modo de depuração de rede ativo (porta 5555, em 127.0.0.1). A
+chave privada fica no armazenamento privado do app e nunca aparece em log.
+
+Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
+
+- Com a chave autorizada e os pacotes reativados à mão, ao abrir o app o reaplicador desativou
+  os três pacotes e gravou uma linha de auditoria por pacote.
+- Depois de `reboot`, o sistema reativou os pacotes e o app os desativou de novo, com nova
+  linha de auditoria por pacote.
+- A autorização da chave foi feita pelo mantenedor, copiando a chave pública do app para
+  `/data/misc/adb/adb_keys`, equivalente ao aceite do prompt. O aceite pela tela da TV não foi
+  testado nesta medição.
+

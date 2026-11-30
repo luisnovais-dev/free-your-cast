@@ -87,6 +87,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Confirmação de "Receptor deste app" (issue #18): só dentro do app. -->
+        <activity
+            android:name=".ui.ConfirmReceiverActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <!-- Sobe o receptor quando a TV liga. -->
         <receiver
             android:name=".boot.BootReceiver"

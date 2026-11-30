@@ -58,6 +58,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Cliente ADB sobre TCP para o próprio adbd da TV (127.0.0.1:5555), usado só na tela de receptores concorrentes.
+    implementation("dev.mobile:dadb:1.2.10")
     testImplementation("junit:junit:4.13.2")
     // Robolectric: roda o WifiP2pConfig.Builder real na JVM (testes do caminho do grupo).
     testImplementation("org.robolectric:robolectric:4.18.1")
