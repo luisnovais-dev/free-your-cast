@@ -22,6 +22,12 @@ internal sealed interface GroupEffect {
 
     /** Mostrar erro no estado do receptor (null limpa). */
     data class Publish(val lastError: String?) : GroupEffect
+
+    /**
+     * Confirmar no sistema se o grupo próprio sumiu. Se sumiu, chamar onConnectionGone. Se existe,
+     * não mexer: o broadcast sem grupo não prova que o grupo acabou (loop E2E de 30/11).
+     */
+    data class ConfirmGroupAbsent(val generation: Int) : GroupEffect
 }
 
 /**
@@ -235,6 +241,16 @@ internal class GroupStateMachine {
         }
         ownFrequencyMhz = null
         return cancelRetry() + reevaluate(desired)
+    }
+
+    /**
+     * Broadcast de conexão sem grupo. Sem grupo próprio, reavalia. Com grupo próprio, só pede
+     * confirmação no sistema e mantém a frequência, para não recriar um grupo que ainda existe.
+     */
+    fun onNoGroupBroadcast(generationNow: Int, desired: Int?): List<GroupEffect> {
+        if (generationNow != generation) return emptyList()
+        if (ownFrequencyMhz == null) return reevaluate(desired)
+        return listOf(GroupEffect.ConfirmGroupAbsent(generation))
     }
 
     fun onConnectionGone(generationOfCall: Int, desired: Int?): List<GroupEffect> {

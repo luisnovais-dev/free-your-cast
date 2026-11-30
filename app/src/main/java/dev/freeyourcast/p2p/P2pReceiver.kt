@@ -296,6 +296,30 @@ class P2pReceiver(
         execute(machine.onConnectionGone(machine.generation, desiredFrequency()))
     }
 
+    /** Broadcast sem grupo: só zera o grupo próprio depois que o sistema confirmar a ausência. */
+    private fun noGroupBroadcast() {
+        if (!running || !config.wifiP2PEnable) return
+        if (!operable()) {
+            execute(machine.onUnavailable())
+            return
+        }
+        execute(machine.onNoGroupBroadcast(machine.generation, desiredFrequency()))
+    }
+
+    /** Consulta o sistema: só se o grupo sumiu é que a máquina esquece o grupo próprio. */
+    @Suppress("MissingPermission")
+    private fun confirmGroupAbsent(effect: GroupEffect.ConfirmGroupAbsent) {
+        val ch = channel ?: return
+        if (!hasP2pPermission()) return
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (effect.generation != machine.generation) return@requestGroupInfo
+            if (group == null) {
+                Log.i(TAG, "grupo próprio não existe mais no sistema")
+                execute(machine.onConnectionGone(effect.generation, desiredFrequency()))
+            }
+        }
+    }
+
     /** Frequência desejada agora, pela política de canal. Null = sem frequência conhecida. */
     private fun desiredFrequency(): Int? =
         ChannelPolicy.operatingChoice(config.p2pListenChannel, readSta()).frequencyMhz
@@ -342,6 +366,7 @@ class P2pReceiver(
                     settle.cancel()
                 }
                 is GroupEffect.RequestGroupInfo -> requestGroupInfo(effect)
+                is GroupEffect.ConfirmGroupAbsent -> confirmGroupAbsent(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
             }
         }
@@ -586,10 +611,10 @@ class P2pReceiver(
             }
         } else {
             // Sem conexão: volta a escutar no canal do STA. O grupo próprio não existe mais.
-            Log.i(TAG, "conexão P2P encerrada; recriando grupo passivo")
+            Log.i(TAG, "broadcast de conexão sem grupo")
             publish { it.copy(groupActive = false, address = null) }
             if (running && config.wifiP2PEnable) {
-                connectionGone()
+                noGroupBroadcast()
             }
         }
     }
