@@ -1,7 +1,6 @@
 package dev.freeyourcast.p2p
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettleTimerTest {
@@ -78,7 +77,7 @@ class SettleTimerTest {
         timer.onEvent(nowMs = 0)
         timer.scheduleSettle(delayMs = 1_000)
         assertEquals(1_000L, delayed.replaced.last())
-        assertTrue(delayed.replaced.size == 2)
+        assertEquals(2, delayed.replaced.size)
         timer.onEvent(nowMs = cap + 5)
         assertEquals(3, delayed.replaced.size)
     }
