@@ -59,7 +59,8 @@
     <string name="pref_concurrent_receiver_title">Receptor deste app</string>
     <string name="pref_concurrent_receiver_summary">Desativa os receptores concorrentes do fabricante</string>
     <string name="pref_concurrent_state_enabled">Ativo</string>
-    <string name="pref_concurrent_state_disabled">Desativado pelo app</string>
+    <string name="pref_concurrent_state_disabled">Desativado</string>
+    <string name="pref_concurrent_state_disabled_by_app">Desativado pelo app</string>
     <string name="pref_concurrent_state_missing">Não instalado</string>
     <string name="pref_concurrent_state_unavailable">Conexão ADB local indisponível</string>
     <string name="confirm_receiver_title">Ativar Receptor deste app?</string>

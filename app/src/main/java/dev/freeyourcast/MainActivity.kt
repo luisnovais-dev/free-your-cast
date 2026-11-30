@@ -199,6 +199,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         // Só o contexto da aplicação na thread de fundo: a Fragment não é usada fora da thread principal.
         val appContext = context
+        val byApp = ConfigRepository.getInstance(context).concurrentReceiver
         Thread({
             val result: Map<String, String> = runCatching {
                 val adb = LocalAdb(File(context.filesDir, "adb"))
@@ -207,7 +208,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 ConcurrentReceivers.ALL.associate { receiver ->
                     val label = when (PackageStates.stateOf(receiver.packageName, enabled, disabled)) {
                         PackageState.ENABLED -> appContext.getString(R.string.pref_concurrent_state_enabled)
-                        PackageState.DISABLED -> appContext.getString(R.string.pref_concurrent_state_disabled)
+                        // "pelo app" só quando o seletor está ligado: no modo Fabricante o app não desativa nada.
+                        PackageState.DISABLED -> appContext.getString(
+                            if (byApp) R.string.pref_concurrent_state_disabled_by_app else R.string.pref_concurrent_state_disabled,
+                        )
                         PackageState.MISSING -> appContext.getString(R.string.pref_concurrent_state_missing)
                     }
                     receiver.packageName to label
