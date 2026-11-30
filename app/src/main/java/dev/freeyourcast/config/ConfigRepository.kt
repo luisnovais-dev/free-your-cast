@@ -98,6 +98,11 @@ class ConfigRepository private constructor(context: Context) {
         }
         set(value) = prefs.edit { putString(KEY_P2P_LISTEN_CHANNEL, value.toString()) }
 
+    /** Receptor deste app: desativa os receptores concorrentes do fabricante (issue #18). Padrão: desligado. */
+    var concurrentReceiver: Boolean
+        get() = prefs.getBoolean(KEY_CONCURRENT_RECEIVER, false)
+        set(value) = prefs.edit().putBoolean(KEY_CONCURRENT_RECEIVER, value).apply()
+
     // ---------------------------------------------------------------- Protocolos
 
     var supportMiracast: Boolean
@@ -139,6 +144,7 @@ class ConfigRepository private constructor(context: Context) {
         const val KEY_SUPPORT_CAST = "supportCast"
         const val KEY_SUPPORT_DLNA = "supportDlna"
         const val KEY_ADVERTISE_MDNS = "advertiseMdns"
+        const val KEY_CONCURRENT_RECEIVER = "concurrentReceiver"
 
         /** Valor de [p2pListenChannel] que significa "seguir o canal do STA". */
         const val CHANNEL_FOLLOW_STA = 0

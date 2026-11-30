@@ -9,10 +9,15 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import java.io.File
+import java.util.concurrent.Executors
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dev.freeyourcast.airplay.AirplayReceiverStub
 import dev.freeyourcast.cast.CastReceiverStub
+import dev.freeyourcast.concurrent.ConcurrentEnforcer
+import dev.freeyourcast.concurrent.LocalAdb
+import dev.freeyourcast.concurrent.ReceiverMode
 import dev.freeyourcast.config.ConfigRepository
 import dev.freeyourcast.discovery.MdnsAdvertiser
 import dev.freeyourcast.dlna.DlnaRendererStub
@@ -43,6 +48,10 @@ class ReceiverService : Service() {
     private lateinit var config: ConfigRepository
     private var p2p: P2pReceiver? = null
     private var mdns: MdnsAdvertiser? = null
+    private var enforcer: ConcurrentEnforcer? = null
+    private val concurrentExecutor by lazy {
+        Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "concurrent-adb").apply { isDaemon = true } }
+    }
 
     private val protocols: List<Protocol> by lazy {
         listOf(
@@ -70,6 +79,14 @@ class ReceiverService : Service() {
         p2p = P2pReceiver(this, config).also { it.start() }
         mdns = MdnsAdvertiser(this).also { if (config.advertiseMdns) it.start() }
         startEnabledProtocols()
+        enforcer = ConcurrentEnforcer(
+            shell = LocalAdb(File(filesDir, "adb")),
+            modeProvider = {
+                if (config.concurrentReceiver) ReceiverMode.RECEPTOR_DESTE_APP else ReceiverMode.FABRICANTE
+            },
+            audit = { appendAudit(it) },
+            executor = concurrentExecutor,
+        ).also { it.start() }
 
         config.addListener(preferenceListener)
         ReceiverRuntime.setServiceRunning(true)
@@ -100,6 +117,8 @@ class ReceiverService : Service() {
         config.removeListener(preferenceListener)
         protocols.forEach { it.stop() }
         mdns?.stop()
+        enforcer?.stop()
+        concurrentExecutor.shutdownNow()
         p2p?.stop()
         ReceiverRuntime.setServiceRunning(false)
         Log.i(TAG, "receptor parado")
@@ -115,6 +134,8 @@ class ReceiverService : Service() {
             ConfigRepository.KEY_WIFI_P2P_ENABLE,
             ConfigRepository.KEY_P2P_LISTEN_CHANNEL,
             -> p2p?.applyConfiguration()
+
+            ConfigRepository.KEY_CONCURRENT_RECEIVER -> enforcer?.requestNow()
 
             ConfigRepository.KEY_SUPPORT_MIRACAST,
             ConfigRepository.KEY_SUPPORT_AIRPLAY,
@@ -142,6 +163,20 @@ class ReceiverService : Service() {
         }
         if (config.advertiseMdns && mdns?.isRunning != true) mdns?.start()
         if (!config.advertiseMdns) mdns?.stop()
+    }
+
+    /** Auditoria local (issue #18, Requisito 5): uma linha por ação, sem chaves nem caminhos. */
+    private fun appendAudit(line: String) {
+        Log.i(TAG, line)
+        runCatching {
+            val file = File(filesDir, AUDIT_FILE)
+            file.appendText(line + "\n")
+            // Limite de crescimento: com ADB indisponível, uma linha por minuto por pacote.
+            if (file.length() > AUDIT_MAX_BYTES) {
+                val kept = dev.freeyourcast.concurrent.AuditLog.trim(file.readLines(), AUDIT_KEEP_LINES)
+                file.writeText(kept.joinToString("\n", postfix = "\n"))
+            }
+        }
     }
 
     private fun reloadAll() {
@@ -217,5 +252,8 @@ class ReceiverService : Service() {
         private const val NOTIFICATION_ID = 42
 
         const val ACTION_RELOAD = "dev.freeyourcast.action.RELOAD"
+        private const val AUDIT_FILE = "concurrent-audit.log"
+        private const val AUDIT_MAX_BYTES = 128_000L
+        private const val AUDIT_KEEP_LINES = 500
     }
 }
