@@ -217,7 +217,7 @@ class GroupStateMachineTest {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode, busy = true)
-        val effects = m.onForeignGroup(gen, alreadyRetried = false)
+        val effects = m.onForeignGroup(gen)
         assertTrue(effects.contains(GroupEffect.ScheduleRetry(30_000L)))
     }
 
@@ -278,10 +278,10 @@ class GroupStateMachineTest {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode, busy = true)
-        assertTrue(m.onForeignGroup(gen, alreadyRetried = false).contains(GroupEffect.RemoveGroup(gen)))
+        assertTrue(m.onForeignGroup(gen).contains(GroupEffect.RemoveGroup(gen)))
         m.onRemoveDone(gen, desired = 2412) // recria; a criação falha de novo com BUSY
         m.onCreateFailed(gen, busyCode, busy = true)
-        val second = m.onForeignGroup(gen, alreadyRetried = true)
+        val second = m.onForeignGroup(gen)
         assertTrue(second.contains(GroupEffect.ScheduleRetry(60_000L)))
         assertTrue(second.none { it is GroupEffect.RemoveGroup })
     }

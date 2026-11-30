@@ -198,9 +198,9 @@ internal class GroupStateMachine {
     }
 
     /** O sistema tem um grupo de outro processo deste app. Remove uma vez; depois, só informa. */
-    fun onForeignGroup(generationOfCall: Int, alreadyRetried: Boolean): List<GroupEffect> {
+    fun onForeignGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (alreadyRetried || foreignRetried) return onOtherGroup(generationOfCall)
+        if (foreignRetried) return onOtherGroup(generationOfCall)
         foreignRetried = true
         removeInFlight = true
         return listOf(GroupEffect.RemoveGroup(generationOfCall), armWatchdog())
@@ -284,5 +284,8 @@ internal class GroupStateMachine {
 
         /** Prazo para o callback de criação ou remoção; depois disso a operação é descartada. */
         const val WATCHDOG_MS = 30_000L
+
+        /** Teto para o adiamento da reavaliação por eventos contínuos do STA (F-L3). */
+        const val MAX_SETTLE_DEFER_MS = 10_000L
     }
 }
