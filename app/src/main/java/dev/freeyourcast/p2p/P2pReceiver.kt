@@ -18,6 +18,7 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.freeyourcast.config.ConfigRepository
@@ -110,10 +111,16 @@ class P2pReceiver(
     private var receiverRegistered = false
     private var staCallback: ConnectivityManager.NetworkCallback? = null
 
+    /** Início da rajada de eventos do STA ainda não reavaliada; usado no teto de adiamento (F-L3). */
+    private var settleBurstStartMs: Long? = null
+
     private val machine = GroupStateMachine()
     private val handler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable { decide(retry = true) }
-    private val settleRunnable = Runnable { decide(retry = false) }
+    private val settleRunnable = Runnable {
+        settleBurstStartMs = null
+        decide(retry = false)
+    }
 
     private val intentFilter = IntentFilter().apply {
         addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -175,7 +182,7 @@ class P2pReceiver(
         if (!running) return
         if (!config.wifiP2PEnable) {
             execute(machine.forgetOwnGroup())
-            removeGroup()
+            removeOwnGroup(channel)
             publish {
                 it.copy(
                     running = false,
@@ -196,12 +203,13 @@ class P2pReceiver(
         running = false
         execute(machine.stop())
         unregisterStaCallback()
-        removeGroup()
+        handler.removeCallbacks(settleRunnable)
+        settleBurstStartMs = null
         unregisterReceiver()
-        channel?.let { ch ->
-            ch.close()
-        }
+        // O canal só fecha depois que a remoção do próprio grupo termina (a checagem é assíncrona).
+        val closing = channel
         channel = null
+        removeOwnGroup(closing) { closing?.close() }
         publish {
             it.copy(
                 running = false,
@@ -349,7 +357,7 @@ class P2pReceiver(
                 if (effect.generation != machine.generation) {
                     // Sucesso que chegou depois de desligar ou de uma troca de geração: não pode ficar no ar.
                     Log.w(TAG, "grupo criado após desligar; removendo")
-                    removeGroup()
+                    removeOwnGroup(ch)
                     return
                 }
                 val channelNumber = RadioChannels.frequencyMhzToChannel(effect.frequencyMhz)
@@ -406,7 +414,7 @@ class P2pReceiver(
 
                 foreign -> {
                     Log.w(TAG, "grupo de outro processo no sistema")
-                    execute(machine.onForeignGroup(effect.generation, alreadyRetried = false))
+                    execute(machine.onForeignGroup(effect.generation))
                 }
 
                 group == null -> execute(machine.onBusyWithoutGroup(effect.generation))
@@ -453,19 +461,34 @@ class P2pReceiver(
         }
     }
 
-    /** Remoção sem recriação (modo desligado, stop). */
-    private fun removeGroup() {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
-        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                Log.i(TAG, "grupo removido")
+    /**
+     * Remove o grupo do sistema só se for o nosso (mesmas credenciais), sem tocar em grupo alheio
+     * como o do fabricante (F-L2). Chama [then] ao terminar, mesmo quando nada foi removido.
+     */
+    @Suppress("MissingPermission")
+    private fun removeOwnGroup(ch: WifiP2pManager.Channel?, then: () -> Unit = {}) {
+        if (ch == null || !hasP2pPermission()) {
+            then()
+            return
+        }
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (group?.networkName != groupCredentials.networkName) {
+                Log.i(TAG, "nenhum grupo próprio para remover")
+                then()
+                return@requestGroupInfo
             }
+            p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    Log.i(TAG, "grupo removido")
+                    then()
+                }
 
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "removeGroup falhou (reason=$reason)")
-            }
-        })
+                override fun onFailure(reason: Int) {
+                    Log.w(TAG, "removeGroup falhou (reason=$reason)")
+                    then()
+                }
+            })
+        }
     }
 
     // -------------------------------------------------- acompanhar o STA (C-06)
@@ -498,6 +521,11 @@ class P2pReceiver(
     }
 
     private fun scheduleSettleFromEvent() {
+        val now = SystemClock.elapsedRealtime()
+        val start = settleBurstStartMs ?: now.also { settleBurstStartMs = it }
+        // Teto (F-L3): eventos contínuos não adiam a reavaliação além de MAX_SETTLE_DEFER_MS.
+        // O runnable já agendado dispara dentro de SETTLE_MS.
+        if (now - start >= GroupStateMachine.MAX_SETTLE_DEFER_MS) return
         handler.removeCallbacks(settleRunnable)
         handler.postDelayed(settleRunnable, GroupStateMachine.SETTLE_MS)
     }
