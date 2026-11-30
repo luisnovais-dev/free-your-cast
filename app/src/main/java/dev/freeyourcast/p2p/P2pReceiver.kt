@@ -111,14 +111,14 @@ class P2pReceiver(
     private var receiverRegistered = false
     private var staCallback: ConnectivityManager.NetworkCallback? = null
 
-    /** Início da rajada de eventos do STA ainda não reavaliada; usado no teto de adiamento (F-L3). */
-    private var settleBurstStartMs: Long? = null
+    /** Rajada de eventos do STA que adiam a reavaliação, com teto (F-L3). */
+    private val settleBurst = SettleBurst(GroupStateMachine.MAX_SETTLE_DEFER_MS)
 
     private val machine = GroupStateMachine()
     private val handler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable { decide(retry = true) }
     private val settleRunnable = Runnable {
-        settleBurstStartMs = null
+        settleBurst.reset()
         decide(retry = false)
     }
 
@@ -204,7 +204,7 @@ class P2pReceiver(
         execute(machine.stop())
         unregisterStaCallback()
         handler.removeCallbacks(settleRunnable)
-        settleBurstStartMs = null
+        settleBurst.reset()
         unregisterReceiver()
         // O canal só fecha depois que a remoção do próprio grupo termina (a checagem é assíncrona).
         val closing = channel
@@ -340,7 +340,7 @@ class P2pReceiver(
                 }
                 is GroupEffect.ScheduleSettle -> {
                     handler.removeCallbacks(settleRunnable)
-                    settleBurstStartMs = null
+                    settleBurst.reset()
                     handler.postDelayed(settleRunnable, effect.delayMs)
                 }
                 GroupEffect.CancelTimers -> {
@@ -348,7 +348,7 @@ class P2pReceiver(
                     // Remover o runnable sem zerar a rajada deixaria o teto (F-L3) bloqueando
                     // todas as reavaliações seguintes (F-M1).
                     handler.removeCallbacks(settleRunnable)
-                    settleBurstStartMs = null
+                    settleBurst.reset()
                 }
                 is GroupEffect.RequestGroupInfo -> requestGroupInfo(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
@@ -536,11 +536,8 @@ class P2pReceiver(
     }
 
     private fun scheduleSettleFromEvent() {
-        val now = SystemClock.elapsedRealtime()
-        val start = settleBurstStartMs ?: now.also { settleBurstStartMs = it }
-        // Teto (F-L3): eventos contínuos não adiam a reavaliação além de MAX_SETTLE_DEFER_MS.
-        // O runnable já agendado dispara dentro de SETTLE_MS.
-        if (now - start >= GroupStateMachine.MAX_SETTLE_DEFER_MS) return
+        // Teto (F-L3): depois do limite, o runnable já agendado dispara sozinho.
+        if (!settleBurst.onEvent(SystemClock.elapsedRealtime())) return
         handler.removeCallbacks(settleRunnable)
         handler.postDelayed(settleRunnable, GroupStateMachine.SETTLE_MS)
     }
