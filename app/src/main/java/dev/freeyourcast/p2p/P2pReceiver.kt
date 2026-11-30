@@ -178,6 +178,8 @@ class P2pReceiver(
 
     /** Reaplica as preferências sem reiniciar o serviço (chamado ao mudar config). */
     fun applyConfiguration() {
+        // D4 (b): só com o modo "Receptor deste app" o grupo alheio é removido.
+        machine.removeForeignAllowed = config.concurrentReceiver
         if (!running) return
         if (!config.wifiP2PEnable) {
             execute(machine.forgetOwnGroup())
@@ -320,6 +322,37 @@ class P2pReceiver(
         }
     }
 
+    /**
+     * Remove o grupo que ocupa o slot, seja de quem for (D4 b). Confere antes se ainda existe
+     * grupo, para não remover à toa.
+     */
+    @Suppress("MissingPermission")
+    private fun removeForeignGroup(effect: GroupEffect.RemoveForeignGroup) {
+        val ch = channel ?: run {
+            execute(machine.onUnavailable())
+            return
+        }
+        if (!hasP2pPermission()) return
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (effect.generation != machine.generation) return@requestGroupInfo
+            if (group == null) {
+                execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = true))
+                return@requestGroupInfo
+            }
+            Log.w(TAG, "removendo grupo alheio do slot (modo Receptor deste app)")
+            p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = true))
+                }
+
+                override fun onFailure(reason: Int) {
+                    Log.w(TAG, "remoção do grupo alheio falhou (reason=$reason)")
+                    execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = false))
+                }
+            })
+        }
+    }
+
     /** Frequência desejada agora, pela política de canal. Null = sem frequência conhecida. */
     private fun desiredFrequency(): Int? =
         ChannelPolicy.operatingChoice(config.p2pListenChannel, readSta()).frequencyMhz
@@ -367,6 +400,7 @@ class P2pReceiver(
                 }
                 is GroupEffect.RequestGroupInfo -> requestGroupInfo(effect)
                 is GroupEffect.ConfirmGroupAbsent -> confirmGroupAbsent(effect)
+                is GroupEffect.RemoveForeignGroup -> removeForeignGroup(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
             }
         }

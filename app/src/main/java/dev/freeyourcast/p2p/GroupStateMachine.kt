@@ -28,6 +28,12 @@ internal sealed interface GroupEffect {
      * não mexer: o broadcast sem grupo não prova que o grupo acabou (loop E2E de 30/11).
      */
     data class ConfirmGroupAbsent(val generation: Int) : GroupEffect
+
+    /**
+     * Remover o grupo alheio que ocupa o slot (ex.: do fabricante), por decisão D4 (b): só com o
+     * modo "Receptor deste app". Ao terminar, chamar onRemoveDone.
+     */
+    data class RemoveForeignGroup(val generation: Int) : GroupEffect
 }
 
 /**
@@ -61,6 +67,13 @@ internal class GroupStateMachine {
     private var retryScheduled = false
     private var pendingFrequencyMhz: Int? = null
     private var foreignRetried = false
+    private var foreignRemovals = 0
+
+    /**
+     * Decisão D4 (b): com o modo "Receptor deste app" ativo, grupo alheio no slot é removido.
+     * Sem o modo, vale a regra F-L2: grupo alheio não é tocado.
+     */
+    var removeForeignAllowed = false
 
     fun start(): List<GroupEffect> {
         generation++
@@ -131,6 +144,7 @@ internal class GroupStateMachine {
         pendingFrequencyMhz = null
         ownFrequencyMhz = frequencyMhz
         waitAttempt = 0
+        foreignRemovals = 0
         foreignRetried = false
         retryScheduled = false
         return listOf(GroupEffect.CancelTimers, GroupEffect.ScheduleSettle(SETTLE_MS))
@@ -196,6 +210,11 @@ internal class GroupStateMachine {
      */
     fun onOtherGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
+        if (removeForeignAllowed && foreignRemovals < MAX_FOREIGN_REMOVALS) {
+            foreignRemovals++
+            removeInFlight = true
+            return listOf(GroupEffect.RemoveForeignGroup(generation), armWatchdog())
+        }
         retryScheduled = true
         return listOf(
             GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"),
@@ -292,9 +311,13 @@ internal class GroupStateMachine {
         retryScheduled = false
         pendingFrequencyMhz = null
         foreignRetried = false
+        foreignRemovals = 0
     }
 
     companion object {
+        /** Remoções seguidas de grupo alheio, sem criação bem-sucedida entre elas (anti-loop). */
+        const val MAX_FOREIGN_REMOVALS = 3
+
         /** Espera depois de uma criação ou de um evento do STA, antes de reler (reassociação). */
         const val SETTLE_MS = 1_000L
 
