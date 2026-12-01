@@ -98,6 +98,7 @@ internal class GroupStateMachine {
         ownFrequencyMhz = null
         createInFlight = false
         removeInFlight = false
+        foreignRemovalInFlight = false
         pendingFrequencyMhz = null
         return cancelRetry()
     }
@@ -128,6 +129,7 @@ internal class GroupStateMachine {
                 // cria, BUSY confirma o grupo e ele é removido e recriado.
                 generation++
                 removeInFlight = false
+                foreignRemovalInFlight = false
                 createInFlight = false
                 pendingFrequencyMhz = null
                 ownFrequencyMhz = null
@@ -306,6 +308,16 @@ internal class GroupStateMachine {
         if (generationNow != generation) return emptyList()
         if (ownFrequencyMhz == null) return reevaluate(desired)
         return listOf(GroupEffect.ConfirmGroupAbsent(generation))
+    }
+
+    /**
+     * Grupo de outro cliente visto no broadcast. Com um rádio só, o grupo próprio não existe mais:
+     * libera a frequência e reavalia, para que a criação dispare a remoção do grupo alheio (F-R2).
+     */
+    fun onForeignGroupSeen(generationNow: Int, desired: Int?): List<GroupEffect> {
+        if (generationNow != generation) return emptyList()
+        ownFrequencyMhz = null
+        return reevaluate(desired)
     }
 
     fun onConnectionGone(generationOfCall: Int, desired: Int?): List<GroupEffect> {

@@ -642,6 +642,10 @@ class P2pReceiver(
                 // Grupo de outro cliente (ex.: o do fabricante): não é o nosso, não aparece como nosso.
                 foreignGroupName = group.networkName
                 publish { it.copy(groupActive = false, networkName = null, address = null) }
+                // Um rádio só: grupo alheio no ar significa que o nosso já não existe (F-R2).
+                if (running && config.wifiP2PEnable) {
+                    execute(machine.onForeignGroupSeen(machine.generation, desiredFrequency()))
+                }
             }
         } else if (group != null) {
             // Papel de cliente não é esperado nesta arquitetura (o TV é o alvo).

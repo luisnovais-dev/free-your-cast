@@ -401,4 +401,63 @@ class GroupStateMachineTest {
         assertTrue(effects.none { it is GroupEffect.RemoveForeignGroup })
         assertTrue(effects.contains(GroupEffect.ScheduleRetry(60_000L)))
     }
+
+    // ------------------------------------------------ F-R2: grupo alheio com grupo próprio ativo
+
+    @Test
+    fun `grupo alheio visto com grupo proprio ativo libera o slot e cria de novo (F-R2)`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateSucceeded(gen, 2412)
+        val effects = m.onForeignGroupSeen(m.generation, desired = 2412)
+        assertEquals(null, m.ownFrequencyMhz)
+        assertTrue(effects.any { it is GroupEffect.CreateGroup })
+    }
+
+    // ------------------------------------------------ F-R3 e F-R4: flag de remoção de grupo alheio
+
+    /** Depois de uma remoção própria, o limite de remoções de grupo alheio tem de estar intacto. */
+    private fun assertForeignLimitIntact(m: GroupStateMachine) {
+        repeat(GroupStateMachine.MAX_FOREIGN_REMOVALS) {
+            assertTrue(m.onOtherGroup(m.generation).any { it is GroupEffect.RemoveForeignGroup })
+            m.onRemoveDone(m.generation, desired = 2412, success = true)
+        }
+    }
+
+    @Test
+    fun `watchdog de remocao nao deixa a flag de grupo alheio viva (F-R3)`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        m.startAndCreateAt(2412)
+        m.onCreateSucceeded(m.generation, 2412)
+        m.onOtherGroup(m.generation)
+        m.retryFired(2412)
+        m.reevaluate(2412)
+        m.onCreateSucceeded(m.generation, 2412)
+        m.onRemoveDone(m.generation, desired = 2414, success = true)
+        assertForeignLimitIntact(m)
+    }
+
+    @Test
+    fun `desligar o grupo proprio nao deixa a flag de grupo alheio viva (F-R3)`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        m.startAndCreateAt(2412)
+        m.onOtherGroup(m.generation)
+        m.forgetOwnGroup()
+        m.reevaluate(2412)
+        m.onCreateSucceeded(m.generation, 2412)
+        m.onRemoveDone(m.generation, desired = 2414, success = true)
+        assertForeignLimitIntact(m)
+    }
+
+    @Test
+    fun `perda do canal nao deixa a flag de grupo alheio viva (F-R4)`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        m.startAndCreateAt(2412)
+        m.onOtherGroup(m.generation)
+        m.onChannelLost()
+        m.reevaluate(2412)
+        m.onCreateSucceeded(m.generation, 2412)
+        m.onRemoveDone(m.generation, desired = 2414, success = true)
+        assertForeignLimitIntact(m)
+    }
 }
