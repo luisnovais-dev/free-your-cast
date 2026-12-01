@@ -111,6 +111,13 @@ class P2pReceiver(
     private var receiverRegistered = false
     private var staCallback: ConnectivityManager.NetworkCallback? = null
 
+    /**
+     * Nome do grupo alheio ativo, visto no broadcast de conexão (grupo de outro cliente, ex.: o do
+     * fabricante). requestGroupInfo não o expõe (visto em 05/12), então o broadcast é a evidência.
+     * Limpo quando o broadcast deixa de mostrar grupo, ou quando a remoção termina.
+     */
+    private var foreignGroupName: String? = null
+
     /** Única porta de agendamento da reavaliação, com a rajada do STA (F-L3, F-M1). */
     private val settle = SettleTimer(
         HandlerDelayedAction(),
@@ -331,24 +338,21 @@ class P2pReceiver(
             return
         }
         if (!hasP2pPermission()) return
-        p2pManager.requestGroupInfo(ch) { group ->
-            if (effect.generation != machine.generation) return@requestGroupInfo
-            if (group == null) {
+        // Sem requestGroupInfo aqui: ele não expõe o grupo de outro cliente (05/12). removeGroup
+        // remove o grupo ativo do sistema. Se não havia grupo, a falha cai no backoff e a criação segue.
+        Log.w(TAG, "removendo grupo alheio ${foreignGroupName ?: "(sem nome)"} do slot (modo Receptor deste app)")
+        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                Log.i(TAG, "grupo alheio removido")
+                foreignGroupName = null
                 execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = true))
-                return@requestGroupInfo
             }
-            Log.w(TAG, "removendo grupo alheio do slot (modo Receptor deste app)")
-            p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() {
-                    execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = true))
-                }
 
-                override fun onFailure(reason: Int) {
-                    Log.w(TAG, "remoção do grupo alheio falhou (reason=$reason)")
-                    execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = false))
-                }
-            })
-        }
+            override fun onFailure(reason: Int) {
+                Log.w(TAG, "remoção do grupo alheio falhou (reason=$reason)")
+                execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = false))
+            }
+        })
     }
 
     /** Frequência desejada agora, pela política de canal. Null = sem frequência conhecida. */
@@ -476,7 +480,9 @@ class P2pReceiver(
                     execute(machine.onForeignGroup(effect.generation))
                 }
 
-                group == null -> execute(machine.onBusyWithoutGroup(effect.generation))
+                group == null -> execute(
+                    machine.onNoGroupVisible(effect.generation, foreignSeenByBroadcast = foreignGroupName != null),
+                )
 
                 else -> {
                     // Grupo alheio (ex.: do fabricante) ocupa o lugar: não removemos, tentamos de novo depois.
@@ -623,12 +629,19 @@ class P2pReceiver(
                 TAG,
                 "grupo ativo: ${group.networkName} (${group.clientList.size} cliente(s))",
             )
-            publish {
-                it.copy(
-                    groupActive = true,
-                    networkName = group.networkName,
-                    address = p2pIpv4Address(),
-                )
+            if (group.networkName == groupCredentials.networkName) {
+                foreignGroupName = null
+                publish {
+                    it.copy(
+                        groupActive = true,
+                        networkName = group.networkName,
+                        address = p2pIpv4Address(),
+                    )
+                }
+            } else {
+                // Grupo de outro cliente (ex.: o do fabricante): não é o nosso, não aparece como nosso.
+                foreignGroupName = group.networkName
+                publish { it.copy(groupActive = false, networkName = null, address = null) }
             }
         } else if (group != null) {
             // Papel de cliente não é esperado nesta arquitetura (o TV é o alvo).
@@ -640,6 +653,7 @@ class P2pReceiver(
         } else {
             // Sem conexão: volta a escutar no canal do STA. O grupo próprio não existe mais.
             Log.i(TAG, "broadcast de conexão sem grupo")
+            foreignGroupName = null
             publish { it.copy(groupActive = false, address = null) }
             if (running && config.wifiP2PEnable) {
                 noGroupBroadcast()

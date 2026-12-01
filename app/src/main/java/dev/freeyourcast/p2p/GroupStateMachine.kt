@@ -202,6 +202,16 @@ internal class GroupStateMachine {
         return reevaluate(desired)
     }
 
+    /**
+     * Leitura do sistema voltou sem grupo. Se o broadcast de conexão já mostrou um grupo alheio
+     * ativo, trata como grupo alheio: o requestGroupInfo não expõe grupo criado por outro cliente
+     * (visto em 05/12, com o grupo do fabricante em 2412 MHz). Senão, é falha transitória.
+     */
+    fun onNoGroupVisible(generationOfCall: Int, foreignSeenByBroadcast: Boolean): List<GroupEffect> {
+        if (foreignSeenByBroadcast) return onOtherGroup(generationOfCall)
+        return onBusyWithoutGroup(generationOfCall)
+    }
+
     /** BUSY sem grupo visível no sistema: falha transitória, tenta de novo com o backoff. */
     fun onBusyWithoutGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
