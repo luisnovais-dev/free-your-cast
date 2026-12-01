@@ -182,3 +182,12 @@ Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
   `/data/misc/adb/adb_keys`, equivalente ao aceite do prompt. O aceite pela tela da TV não foi
   testado nesta medição.
 
+
+## Limitação conhecida: boot sem grupo (issue #3, E2E-1, 1 dez)
+
+- Após `reboot`, o `createGroup` do receptor responde ERROR (reason=0) por vários minutos, com o framework em `InactiveState` e sem grupo no sistema. A remoção do grupo do fabricante volta reason=2 nesse estado.
+- O grupo do fabricante (`DIRECT-C0-…`, MaxShare, uid 10026) aparece cerca de 1 s após o primeiro `createGroup`. Nem `requestGroupInfo` nem o broadcast o mostram em todos os boots. Com o modo "Receptor deste app", a remoção é tentada mesmo com leitura vazia.
+- Renovar o canal Wi-Fi Direct depois da falha não resolveu (testado e revertido).
+- Reabrir o app (force-stop e abrir) cria o grupo de primeira: `canal=1`, 2412 MHz, SCC, ping ao roteador 20/20.
+- Efeito para o usuário: depois de ligar a TV, o espelhamento só funciona depois que o app é aberto. O boot automático sozinho não cumpre o C-01.
+- Causa não identificada. Acompanhado em issue própria.

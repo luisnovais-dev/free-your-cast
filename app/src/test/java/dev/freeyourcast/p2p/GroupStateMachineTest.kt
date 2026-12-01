@@ -354,15 +354,11 @@ class GroupStateMachineTest {
     }
 
     @Test
-    fun `leitura sem grupo e sem grupo alheio no broadcast renova o canal e segue o backoff (N2, boot de 1 dez)`() {
-        // Em 1 dez (boot) o canal aberto no boot ficou preso (createGroup ERROR por minutos). Um canal novo,
-        // como num reinício do app, criou o grupo em 2412 MHz na mesma hora.
+    fun `leitura sem grupo e sem grupo alheio no broadcast segue o backoff (N2)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode)
-        val effects = m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
-        assertTrue(effects.contains(GroupEffect.RenewChannel))
-        assertTrue(effects.contains(GroupEffect.ScheduleRetry(2_000L)))
+        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.onNoGroupVisible(gen, foreignSeenByBroadcast = false))
     }
 
     @Test

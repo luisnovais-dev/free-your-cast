@@ -249,17 +249,6 @@ class P2pReceiver(
         }
     }
 
-    /**
-     * Fecha o canal atual; a próxima tentativa (com backoff) abre outro, como num reinício do app.
-     * O fechamento dispara onChannelDisconnected, que também agenda com backoff, sem loop.
-     */
-    private fun renewChannel() {
-        val old = channel ?: return
-        Log.w(TAG, "sem grupo após falha de criação; reabrindo o canal Wi-Fi Direct")
-        channel = null
-        old.close()
-    }
-
     private fun registerReceiver() {
         if (receiverRegistered) return
         // Broadcasts do sistema: NOT_EXPORTED continua recebendo-os (API 34+ exige
@@ -415,7 +404,6 @@ class P2pReceiver(
                 is GroupEffect.ConfirmGroupAbsent -> confirmGroupAbsent(effect)
                 is GroupEffect.RemoveForeignGroup -> removeForeignGroup(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
-                GroupEffect.RenewChannel -> renewChannel()
             }
         }
     }
