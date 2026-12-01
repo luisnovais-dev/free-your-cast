@@ -110,7 +110,8 @@ internal class GroupStateMachine {
         return when (val decision = ChannelPolicy.decide(desired, ownFrequencyMhz)) {
             GroupDecision.Wait -> waitEffects()
             GroupDecision.Keep -> cancelRetry()
-            is GroupDecision.Create -> create(decision.frequencyMhz)
+            // Com um retry agendado (falha recente), evento não cria: o timer decide, com o backoff.
+            is GroupDecision.Create -> if (retryScheduled) emptyList() else create(decision.frequencyMhz)
             is GroupDecision.Recreate -> {
                 val cancel = cancelRetry()
                 removeInFlight = true

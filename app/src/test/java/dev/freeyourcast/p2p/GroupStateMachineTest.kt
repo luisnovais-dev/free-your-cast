@@ -366,6 +366,17 @@ class GroupStateMachineTest {
     }
 
     @Test
+    fun `broadcast sem grupo durante o backoff nao cria antes do timer (loop de 0,5 s em 1 dez)`() {
+        // Renovar o canal gera broadcast sem grupo. Sem esta guarda, cada broadcast criava de novo.
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, errorCode)
+        m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
+        val effects = m.onNoGroupBroadcast(m.generation, desired = 2412)
+        assertTrue(effects.none { it is GroupEffect.CreateGroup })
+    }
+
+    @Test
     fun `leitura sem grupo com grupo alheio no broadcast e sem modo ativo espera 60 s (F-L2)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
