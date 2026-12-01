@@ -76,7 +76,7 @@ class GroupStateMachineTest {
     fun `falha que nao e BUSY agenda nova tentativa (F1)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        val effects = m.onCreateFailed(gen, errorCode, busy = false)
+        val effects = m.onCreateFailed(gen, errorCode)
         assertTrue(effects.any { it is GroupEffect.ScheduleRetry })
         assertTrue(effects.any { it is GroupEffect.Publish })
         // depois da falha, o timer deve disparar uma nova criação, sem canal do driver
@@ -88,7 +88,7 @@ class GroupStateMachineTest {
     fun `falha BUSY pede o grupo do sistema em vez de reagendar cegamente`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        val effects = m.onCreateFailed(gen, busyCode, busy = true)
+        val effects = m.onCreateFailed(gen, busyCode)
         assertTrue(effects.contains(GroupEffect.RequestGroupInfo(gen, 2412)))
     }
 
@@ -143,7 +143,7 @@ class GroupStateMachineTest {
         m.start()
         // callback antigo não pode liberar a trava do pedido novo
         assertEquals(emptyList<GroupEffect>(), m.onCreateSucceeded(oldGen, 2412))
-        assertEquals(emptyList<GroupEffect>(), m.onCreateFailed(oldGen, errorCode, busy = false))
+        assertEquals(emptyList<GroupEffect>(), m.onCreateFailed(oldGen, errorCode))
         assertEquals(m.generation, m.generation)
         val fresh = m.reevaluate(2412)
         assertEquals(1, fresh.filterIsInstance<GroupEffect.CreateGroup>().size)
@@ -175,7 +175,7 @@ class GroupStateMachineTest {
     fun `BUSY com grupo proprio sem frequencia conhecida remove o nosso grupo e recria (B1)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         val effects = m.onOwnGroupSeen(gen, desired = 2412)
         assertEquals(null, m.ownFrequencyMhz)
         assertTrue(effects.contains(GroupEffect.RemoveGroup(gen)))
@@ -199,7 +199,7 @@ class GroupStateMachineTest {
     fun `BUSY sem grupo visivel tenta de novo em 2 s, como falha transitoria (N2)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.onBusyWithoutGroup(gen))
     }
 
@@ -216,7 +216,7 @@ class GroupStateMachineTest {
     fun `remocao de grupo alheio tem watchdog (N-B)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         val effects = m.onForeignGroup(gen)
         assertTrue(effects.contains(GroupEffect.ScheduleRetry(30_000L)))
     }
@@ -269,7 +269,7 @@ class GroupStateMachineTest {
     fun `BUSY arma prazo para a leitura do grupo (N-I)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        val effects = m.onCreateFailed(gen, busyCode, busy = true)
+        val effects = m.onCreateFailed(gen, busyCode)
         assertTrue(effects.contains(GroupEffect.ScheduleRetry(30_000L)))
     }
 
@@ -277,10 +277,10 @@ class GroupStateMachineTest {
     fun `grupo alheio so e removido uma vez`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         assertTrue(m.onForeignGroup(gen).contains(GroupEffect.RemoveGroup(gen)))
         m.onRemoveDone(gen, desired = 2412) // recria; a criação falha de novo com BUSY
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         val second = m.onForeignGroup(gen)
         assertTrue(second.contains(GroupEffect.ScheduleRetry(60_000L)))
         assertTrue(second.none { it is GroupEffect.RemoveGroup })
@@ -290,9 +290,54 @@ class GroupStateMachineTest {
     fun `BUSY por grupo alheio agenda nova leitura em 60 s e nao remove o grupo (liveness)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
-        m.onCreateFailed(gen, busyCode, busy = true)
+        m.onCreateFailed(gen, busyCode)
         val effects = m.onOtherGroup(gen)
         assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L), GroupEffect.Publish("outro grupo Wi-Fi Direct ativo")).toSet(), effects.toSet())
         assertTrue(effects.none { it is GroupEffect.RemoveGroup })
+    }
+
+    // ------------------------------------------------ ERROR no boot: ler o grupo do sistema (E2E 1)
+
+    @Test
+    fun `ERROR na criacao le o grupo do sistema antes de reagendar (boot, grupo do fabricante)`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        val effects = m.onCreateFailed(gen, errorCode)
+        assertTrue(effects.contains(GroupEffect.RequestGroupInfo(gen, 2412)))
+    }
+
+    @Test
+    fun `ERROR com grupo alheio e modo ativo remove o grupo do fabricante (boot, D4 b)`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, errorCode)
+        assertTrue(m.onOtherGroup(gen).contains(GroupEffect.RemoveForeignGroup(gen)))
+    }
+
+    @Test
+    fun `ERROR sem grupo no sistema segue o backoff da falha transitoria`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, errorCode)
+        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.onBusyWithoutGroup(gen))
+    }
+
+    // ------------------------------------------------ canal perdido (loop de ~50 ms, pré-existente)
+
+    @Test
+    fun `canal perdido nao recria na hora e agenda com backoff`() {
+        val m = GroupStateMachine()
+        m.startAndCreateAt(2412)
+        val effects = m.onChannelLost()
+        assertEquals(listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(0))), effects)
+    }
+
+    @Test
+    fun `callback de criacao do canal antigo e descartado depois da perda do canal`() {
+        val m = GroupStateMachine()
+        val gen = m.startAndCreateAt(2412)
+        m.onChannelLost()
+        assertTrue(m.onCreateSucceeded(gen, 2412).isEmpty())
+        assertEquals(null, m.ownFrequencyMhz)
     }
 }

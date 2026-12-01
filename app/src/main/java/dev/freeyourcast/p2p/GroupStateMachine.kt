@@ -150,26 +150,39 @@ internal class GroupStateMachine {
         return listOf(GroupEffect.CancelTimers, GroupEffect.ScheduleSettle(SETTLE_MS))
     }
 
-    fun onCreateFailed(generationOfCall: Int, reason: Int, busy: Boolean): List<GroupEffect> {
+    /**
+     * Falha de criação, com BUSY ou com ERROR. Antes de reagendar, lê o grupo do sistema: no boot,
+     * o grupo do fabricante faz o createGroup responder ERROR (reason=0), não BUSY (E2E 1).
+     * Sem grupo, a leitura cai no backoff de falha transitória ([onBusyWithoutGroup]).
+     */
+    fun onCreateFailed(generationOfCall: Int, reason: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
         createInFlight = false
         retryScheduled = false
         val frequency = pendingFrequencyMhz
         pendingFrequencyMhz = null
-        if (busy) {
-            // Prazo para a leitura do grupo (N-I): se o callback não voltar, o watchdog reavalia.
-            return listOf(
-                GroupEffect.CancelTimers,
-                GroupEffect.RequestGroupInfo(generationOfCall, frequency),
-                armWatchdog(),
-            )
-        }
-        waitAttempt++
-        retryScheduled = true
+        // Prazo para a leitura do grupo (N-I): se o callback não voltar, o watchdog reavalia.
         return listOf(
             GroupEffect.Publish("createGroup falhou ($reason)"),
-            GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)),
+            GroupEffect.CancelTimers,
+            GroupEffect.RequestGroupInfo(generationOfCall, frequency),
+            armWatchdog(),
         )
+    }
+
+    /**
+     * Canal Wi-Fi Direct perdido: o grupo próprio e as operações em voo ficam para trás. A geração
+     * muda para descartar callbacks do canal antigo. Recria só depois do backoff, nunca na hora:
+     * a recriação imediata fazia um loop de ~50 ms (canal fecha, reabre, cria, falha).
+     */
+    fun onChannelLost(): List<GroupEffect> {
+        generation++
+        ownFrequencyMhz = null
+        createInFlight = false
+        removeInFlight = false
+        pendingFrequencyMhz = null
+        retryScheduled = true
+        return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)))
     }
 
     /**

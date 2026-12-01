@@ -130,13 +130,11 @@ class P2pReceiver(
 
     private val channelListener = object : WifiP2pManager.ChannelListener {
         override fun onChannelDisconnected() {
-            Log.w(TAG, "canal Wi-Fi Direct desconectado; recriando")
+            Log.w(TAG, "canal Wi-Fi Direct desconectado; recriando com backoff")
             channel = null
             publish { it.copy(groupActive = false, lastError = "canal perdido; recriando") }
-            if (running) {
-                ensureChannel()
-                decide(retry = false)
-            }
+            // Sem recriação imediata: a máquina agenda a nova tentativa com backoff (loop de ~50 ms).
+            if (running) execute(machine.onChannelLost())
         }
     }
 
@@ -441,23 +439,18 @@ class P2pReceiver(
 
             override fun onFailure(reason: Int) {
                 Log.e(TAG, "createGroup falhou (reason=$reason)")
-                execute(
-                    machine.onCreateFailed(
-                        effect.generation,
-                        reason,
-                        busy = reason == WifiP2pManager.BUSY,
-                    ),
-                )
+                execute(machine.onCreateFailed(effect.generation, reason))
             }
         })
     }
 
     /**
-     * BUSY: já existe um grupo no sistema. Pergunta qual é antes de agir:
+     * Falha de criação (BUSY ou ERROR): pergunta qual grupo existe antes de agir:
      *  - grupo com as nossas credenciais: só registra o estado, sem remover (não derruba
      *    um celular conectado);
-     *  - grupo de outro processo deste app: remove uma vez e reavalia.
-     *  - grupo de outro (ex.: o do fabricante): não é nosso, não é removido.
+     *  - grupo de outro processo deste app: remove uma vez e reavalia;
+     *  - grupo de outro (ex.: o do fabricante): com o modo "Receptor deste app", é removido (D4 b);
+     *    sem o modo, não é tocado e a leitura é repetida depois.
      */
     @Suppress("MissingPermission") // permissão checada em decide() antes da chamada
     private fun requestGroupInfo(effect: GroupEffect.RequestGroupInfo) {
@@ -468,6 +461,7 @@ class P2pReceiver(
         }
         p2pManager.requestGroupInfo(ch) { group ->
             if (effect.generation != machine.generation) return@requestGroupInfo
+            Log.i(TAG, "grupo do sistema após falha de criação: ${group?.networkName ?: "nenhum"}")
             val name = group?.networkName
             val ours = group != null && name == groupCredentials.networkName
             val foreign = group != null && !ours && OWN_GROUP_SSID.matches(name ?: "")
