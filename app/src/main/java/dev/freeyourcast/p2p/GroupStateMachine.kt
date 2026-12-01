@@ -185,6 +185,7 @@ internal class GroupStateMachine {
         ownFrequencyMhz = null
         createInFlight = false
         removeInFlight = false
+        foreignRemovalInFlight = false
         pendingFrequencyMhz = null
         retryScheduled = true
         return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)))
