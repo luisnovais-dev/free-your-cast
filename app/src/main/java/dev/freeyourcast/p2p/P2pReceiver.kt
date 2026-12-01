@@ -113,7 +113,7 @@ class P2pReceiver(
 
     /**
      * Nome do grupo alheio ativo, visto no broadcast de conexão (grupo de outro cliente, ex.: o do
-     * fabricante). requestGroupInfo não o expõe (visto em 05/12), então o broadcast é a evidência.
+     * fabricante). requestGroupInfo não o expõe (visto em 1 dez), então o broadcast é a evidência.
      * Limpo quando o broadcast deixa de mostrar grupo, ou quando a remoção termina.
      */
     private var foreignGroupName: String? = null
@@ -249,6 +249,17 @@ class P2pReceiver(
         }
     }
 
+    /**
+     * Fecha o canal atual; a próxima tentativa (com backoff) abre outro, como num reinício do app.
+     * O fechamento dispara onChannelDisconnected, que também agenda com backoff, sem loop.
+     */
+    private fun renewChannel() {
+        val old = channel ?: return
+        Log.w(TAG, "sem grupo após falha de criação; reabrindo o canal Wi-Fi Direct")
+        channel = null
+        old.close()
+    }
+
     private fun registerReceiver() {
         if (receiverRegistered) return
         // Broadcasts do sistema: NOT_EXPORTED continua recebendo-os (API 34+ exige
@@ -338,7 +349,7 @@ class P2pReceiver(
             return
         }
         if (!hasP2pPermission()) return
-        // Sem requestGroupInfo aqui: ele não expõe o grupo de outro cliente (05/12). removeGroup
+        // Sem requestGroupInfo aqui: ele não expõe o grupo de outro cliente (1 dez). removeGroup
         // remove o grupo ativo do sistema. Se não havia grupo, a falha cai no backoff e a criação segue.
         Log.w(TAG, "removendo grupo alheio ${foreignGroupName ?: "(sem nome)"} do slot (modo Receptor deste app)")
         p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
@@ -404,6 +415,7 @@ class P2pReceiver(
                 is GroupEffect.ConfirmGroupAbsent -> confirmGroupAbsent(effect)
                 is GroupEffect.RemoveForeignGroup -> removeForeignGroup(effect)
                 is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
+                GroupEffect.RenewChannel -> renewChannel()
             }
         }
     }

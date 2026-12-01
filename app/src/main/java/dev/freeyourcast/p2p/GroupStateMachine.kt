@@ -24,6 +24,12 @@ internal sealed interface GroupEffect {
     data class Publish(val lastError: String?) : GroupEffect
 
     /**
+     * Fechar o canal Wi-Fi Direct e abrir outro antes da próxima tentativa. Um canal aberto no boot
+     * pode ficar preso (createGroup falha por minutos); um canal novo funciona (1 dez).
+     */
+    data object RenewChannel : GroupEffect
+
+    /**
      * Confirmar no sistema se o grupo próprio sumiu. Se sumiu, chamar onConnectionGone. Se existe,
      * não mexer: o broadcast sem grupo não prova que o grupo acabou (loop E2E de 30/11).
      */
@@ -205,11 +211,12 @@ internal class GroupStateMachine {
     /**
      * Leitura do sistema voltou sem grupo. Se o broadcast de conexão já mostrou um grupo alheio
      * ativo, trata como grupo alheio: o requestGroupInfo não expõe grupo criado por outro cliente
-     * (visto em 05/12, com o grupo do fabricante em 2412 MHz). Senão, é falha transitória.
+     * (visto em 1 dez, com o grupo do fabricante em 2412 MHz). Senão, é falha transitória.
      */
     fun onNoGroupVisible(generationOfCall: Int, foreignSeenByBroadcast: Boolean): List<GroupEffect> {
+        if (generationOfCall != generation) return emptyList()
         if (foreignSeenByBroadcast) return onOtherGroup(generationOfCall)
-        return onBusyWithoutGroup(generationOfCall)
+        return listOf(GroupEffect.RenewChannel) + onBusyWithoutGroup(generationOfCall)
     }
 
     /** BUSY sem grupo visível no sistema: falha transitória, tenta de novo com o backoff. */

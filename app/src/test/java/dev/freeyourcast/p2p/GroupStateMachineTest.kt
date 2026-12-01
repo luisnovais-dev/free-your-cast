@@ -341,11 +341,11 @@ class GroupStateMachineTest {
         assertEquals(null, m.ownFrequencyMhz)
     }
 
-    // ------------------------------------------------ leitura vazia, grupo alheio visto no broadcast (05/12)
+    // ------------------------------------------------ leitura vazia, grupo alheio visto no broadcast (1 dez)
 
     @Test
     fun `leitura sem grupo mas com grupo alheio no broadcast remove o grupo do fabricante (D4 b)`() {
-        // Em 05/12 o requestGroupInfo voltou vazio com o grupo do fabricante ativo em 2412 MHz.
+        // Em 1 dez o requestGroupInfo voltou vazio com o grupo do fabricante ativo em 2412 MHz.
         val m = GroupStateMachine().apply { removeForeignAllowed = true }
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode)
@@ -354,11 +354,15 @@ class GroupStateMachineTest {
     }
 
     @Test
-    fun `leitura sem grupo e sem grupo alheio no broadcast segue o backoff (N2)`() {
+    fun `leitura sem grupo e sem grupo alheio no broadcast renova o canal e segue o backoff (N2, boot de 1 dez)`() {
+        // Em 1 dez (boot) o canal aberto no boot ficou preso (createGroup ERROR por minutos). Um canal novo,
+        // como num reinício do app, criou o grupo em 2412 MHz na mesma hora.
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)
         m.onCreateFailed(gen, busyCode)
-        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), m.onNoGroupVisible(gen, foreignSeenByBroadcast = false))
+        val effects = m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
+        assertTrue(effects.contains(GroupEffect.RenewChannel))
+        assertTrue(effects.contains(GroupEffect.ScheduleRetry(2_000L)))
     }
 
     @Test
