@@ -377,6 +377,26 @@ class GroupStateMachineTest {
     }
 
     @Test
+    fun `leitura vazia sem broadcast com modo ativo remove o grupo invisivel do fabricante (1 dez)`() {
+        // Em 1 dez o grupo do fabricante estava ativo, mas requestGroupInfo e o broadcast não o mostravam.
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, errorCode)
+        val effects = m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
+        assertTrue(effects.contains(GroupEffect.RemoveForeignGroup(gen)))
+    }
+
+    @Test
+    fun `remocao que falha nao conta para o limite de remocoes`() {
+        val m = GroupStateMachine().apply { removeForeignAllowed = true }
+        val gen = m.startAndCreateAt(2412)
+        repeat(GroupStateMachine.MAX_FOREIGN_REMOVALS + 1) {
+            assertTrue(m.onOtherGroup(gen).any { it is GroupEffect.RemoveForeignGroup })
+            m.onRemoveDone(gen, desired = 2412, success = false)
+        }
+    }
+
+    @Test
     fun `leitura sem grupo com grupo alheio no broadcast e sem modo ativo espera 60 s (F-L2)`() {
         val m = GroupStateMachine()
         val gen = m.startAndCreateAt(2412)

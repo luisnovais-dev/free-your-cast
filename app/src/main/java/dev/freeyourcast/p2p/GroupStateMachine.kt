@@ -74,6 +74,10 @@ internal class GroupStateMachine {
     private var pendingFrequencyMhz: Int? = null
     private var foreignRetried = false
     private var foreignRemovals = 0
+    private var foreignRemovalInFlight = false
+
+    /** Remoção de grupo alheio ainda permitida: modo ativo e abaixo do limite anti-loop. */
+    private fun canRemoveForeign(): Boolean = removeForeignAllowed && foreignRemovals < MAX_FOREIGN_REMOVALS
 
     /**
      * Decisão D4 (b): com o modo "Receptor deste app" ativo, grupo alheio no slot é removido.
@@ -216,7 +220,8 @@ internal class GroupStateMachine {
      */
     fun onNoGroupVisible(generationOfCall: Int, foreignSeenByBroadcast: Boolean): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (foreignSeenByBroadcast) return onOtherGroup(generationOfCall)
+        // Com o modo ativo, tenta remover mesmo sem grupo visível: o do fabricante pode estar oculto (1 dez).
+        if (foreignSeenByBroadcast || canRemoveForeign()) return onOtherGroup(generationOfCall)
         return listOf(GroupEffect.RenewChannel) + onBusyWithoutGroup(generationOfCall)
     }
 
@@ -241,9 +246,9 @@ internal class GroupStateMachine {
      */
     fun onOtherGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
-        if (removeForeignAllowed && foreignRemovals < MAX_FOREIGN_REMOVALS) {
-            foreignRemovals++
+        if (canRemoveForeign()) {
             removeInFlight = true
+            foreignRemovalInFlight = true
             return listOf(GroupEffect.RemoveForeignGroup(generation), armWatchdog())
         }
         retryScheduled = true
@@ -281,6 +286,11 @@ internal class GroupStateMachine {
     fun onRemoveDone(generationOfCall: Int, desired: Int?, success: Boolean = true): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
         removeInFlight = false
+        // O limite conta só remoções de grupo alheio que deram certo (uma falha não é um grupo removido).
+        if (foreignRemovalInFlight) {
+            foreignRemovalInFlight = false
+            if (success) foreignRemovals++
+        }
         if (!success) {
             waitAttempt++
             retryScheduled = true
@@ -343,6 +353,7 @@ internal class GroupStateMachine {
         pendingFrequencyMhz = null
         foreignRetried = false
         foreignRemovals = 0
+        foreignRemovalInFlight = false
     }
 
     companion object {
