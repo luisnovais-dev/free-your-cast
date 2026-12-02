@@ -52,7 +52,32 @@ class MainActivity : AppCompatActivity() {
                 Log.w(TAG, "permissões negadas: $denied (algum protocolo não vai funcionar)")
                 Toast.makeText(this, R.string.permission_denied, Toast.LENGTH_LONG).show()
             }
+            // Android 11+: ACCESS_BACKGROUND_LOCATION tem diálogo próprio e NÃO pode
+            // ser pedido junto com a localização comum (é negado em silêncio). Só depois
+            // de FINE concedido o sistema oferece "Permitir sempre" (issue #23).
+            if (denied.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                requestBackgroundLocation()
+            }
         }
+
+    private val backgroundLocationLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val granted = results.values.all { it }
+            Log.i(TAG, "localização em background concedida=$granted")
+            if (!granted) {
+                // Sem localização em background o FGS do boot não acessa localização e o
+                // createGroup falha (issue #23). O receptor funciona, mas não no boot.
+                Toast.makeText(this, R.string.background_location_hint, Toast.LENGTH_LONG).show()
+            }
+        }
+
+    /** Pede ACCESS_BACKGROUND_LOCATION em separado, após a localização comum. */
+    private fun requestBackgroundLocation() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        backgroundLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,13 +105,21 @@ class MainActivity : AppCompatActivity() {
             // Operações Wi-Fi Direct exigem NEARBY_WIFI_DEVICES a partir do Android 13.
             wanted += Manifest.permission.NEARBY_WIFI_DEVICES
         }
-        // A frequência do STA (SCC, C-11) só é exposta por WifiInfo com localização
-        // concedida, em qualquer versão (verificado na TV, API 34: sem ela, "frequência desconhecida").
+        // A frequência do STA (SCC, C-11) e o próprio createGroup dependem de
+        // localização nesta TV (API 34): sem acesso efetivo em background, o
+        // createGroup do boot falha (issue #3/#23). ACCESS_BACKGROUND_LOCATION é
+        // pedida em separado, no callback (ver requestBackgroundLocation).
         wanted += Manifest.permission.ACCESS_FINE_LOCATION
         val missing = wanted.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Localização comum já concedida: pede a de background agora. Sem este
+            // ramo o pedido nunca dispara quando FINE já está ok (bug de fluxo).
+            requestBackgroundLocation()
+        }
     }
 
     companion object {
