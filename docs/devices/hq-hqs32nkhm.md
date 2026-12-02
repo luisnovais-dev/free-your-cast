@@ -105,8 +105,9 @@ Installed as a **privileged system app** since 2026-12-01 (see
   **when the app is in the foreground**; `createGroup ok: canal=1 freq=2412MHz`, SCC.
 - AirPlay / Google Cast / DLNA: not implemented yet (stubs in the app).
 - Settings that mattered: channel = STA (channel 1 / 2412 MHz), passive discovery.
-- **Not auto-starting at boot yet** — see
-  [Limitação conhecida: boot](#limitação-conhecida-boot-sem-grupo-issue-3-e2e-1-1-diz-causa-identificada-2-diz).
+- **Not auto-starting at boot yet** → **resolvido em 2 dez**: o receiver é agora
+  `directBootAware` e recebe o `LOCKED_BOOT_COMPLETED` do boot — ver
+  [E2E-1 resolvido](#e2e-1-resolvido-boot-com-grupo-issue-3-2-dez).
 
 Requirements from [`../CONTRATO.md`](../CONTRATO.md) to verify here first: **C-01** (boot group on STA
 channel, passive), **C-02** (≥95% idle pings), **C-04** (no `channels[14]` in passive mode),
@@ -233,33 +234,42 @@ Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
   testado nesta medição.
 
 
-## Limitação conhecida: boot sem grupo (issue #3, E2E-1, 1 dez; causa identificada 2 dez)
+## E2E-1 resolvido: boot com grupo (issue #3, 2 dez)
 
-**Causa raiz do `createGroup` falhando (identificada em 2 dez):** o `createGroup` exige
-acesso efetivo a localização e o Android 12+ **nega localização a um foreground service
-iniciado em background** (appop de localização em modo `foreground`). Medido em A/B no mesmo
-minuto: foreground → `createGroup ok: canal=1 freq=2412MHz`; background →
-`SecurityException: UID … has no location permission` no `getScanResults` + `createGroup
-reason=0`. O receptor de fábrica não sofre disso porque tem `ACCESS_BACKGROUND_LOCATION`
-`granted=true` com a flag `RESTRICTION_UPGRADE_EXEMPT` (mesmo mecanismo replicado no app —
-ver [System alterations](#system-alterations-for-the-receiver-2026-12-0102)). Com a permissão
-concedida, **`createGroup` em background funciona** (grupo `DIRECT-…-FreeYourCast`, canal 1,
-SCC) e o grant sobrevive a reboot.
+**O receptor agora sobe sozinho no boot e cria o grupo no canal do STA** — validado em 2
+reboots consecutivos:
 
-**Bloqueio remanescente (2 dez):** o app ainda não inicia sozinho no boot porque o
-`BOOT_COMPLETED` **não é entregue** ao `BootReceiver` — o broadcast é enfileirado e
-finalizado sem dispatch (`receiversSize:0`, `terminalCount=0`). Outras actions
-(`LOCKED_BOOT_COMPLETED`, `TEST`) chegam ao mesmo receiver, e `BOOT_COMPLETED` chega a
-outros pacotes (Netflix, stremio, zeasn, `screenshare.platform`); o nosso pacote está
-`stopped=false`, `exported=true`, `RECEIVE_BOOT_COMPLETED` granted. Eliminados: stopped,
-exported, permissão, visibilidade de pacote, uid do remetente, flags, codePath. Fio aberto:
-`broadcastAllowList` em `collectReceiverComponents` (AMS). Efeito em cadeia: sem boot-start o
-enforcer da issue #18 não roda → os pacotes do fabricante reativam no boot.
+| Boot | Processo (sozinho) | Grupo | Canal | Ping ao roteador |
+|---|---|---|---|---|
+| 1 | PID 2835 (UI = launcher/Netflix, app não aberto) | `DIRECT-…-FreeYourCast` | 2412 (SCC) | 6/6, 0% perda |
+| 2 | PID 2906 | `DIRECT-…-FreeYourCast` | 2412 (SCC) | 6/6, 0% perda |
 
-Histórico do diagnóstico (1 dez, antes da causa raiz):
+**Como funciona (mecanismo)** — três peças, todas medidas nesta TV:
 
-- Após `reboot`, o `createGroup` do receptor responde ERROR (reason=0) por vários minutos, com o framework em `InactiveState` e sem grupo no sistema. A remoção do grupo do fabricante volta reason=2 nesse estado.
-- O grupo do fabricante (`DIRECT-C0-…`, MaxShare, uid 10026) aparece cerca de 1 s após o primeiro `createGroup`. Nem `requestGroupInfo` nem o broadcast o mostram em todos os boots. Com o modo "Receptor deste app", a remoção é tentada mesmo com leitura vazia.
-- Renovar o canal Wi-Fi Direct depois da falha não resolveu (testado e revertido).
-- Reabrir o app (force-stop e abrir) cria o grupo de primeira: `canal=1`, 2412 MHz, SCC, ping ao roteador 20/20.
-- Efeito para o usuário: depois de ligar a TV, o espelhamento só funciona depois que o app é aberto. O boot automático sozinho não cumpre o C-01.
+1. **`android:directBootAware="true"` no `BootReceiver`** — a peça-chave. Esta TV envia
+   `LOCKED_BOOT_COMPLETED` no boot (antes do `USER_UNLOCKED`); sem `directBootAware` o
+   componente fica desabilitado durante o direct boot e perde o broadcast.
+2. **`ACCESS_BACKGROUND_LOCATION` concedida** (ver
+   [System alterations](#system-alterations-for-the-receiver-2026-12-0102)) — sem ela o
+   Android 12+ nega localização ao FGS iniciado em background e o `createGroup` falha com
+   `reason=0`.
+3. **`KillWhiteList` do `hi_lowram_config.xml`** (2026-11-29, acima) — sem ela o
+   `HiRMService` mata o processo logo após o boot.
+
+**Por que `LOCKED_BOOT_COMPLETED` e não `BOOT_COMPLETED`:** o `BOOT_COMPLETED` desta TV
+**nunca chega ao receiver** — o resolve do broadcast retorna vazio (`receiversSize:0`,
+`terminalCount=0`) especificamente para a action `BOOT_COMPLETED`, enquanto
+`LOCKED_BOOT_COMPLETED`, `BATTERY_LOW` e ações arbitrárias dispatcham normalmente para o
+**mesmo componente** (medido lado a lado, `stopped=false`, `exported=true`,
+`RECEIVE_BOOT_COMPLETED` granted). O AOSP stock não tem essa lógica: verificado no
+`services.jar` da TV (dexdump) — nenhum patch no `queryIntentReceiversInternal`,
+`collectReceiverComponents`, `enqueueOrderedBroadcastLocked` ou `BroadcastSkipPolicy`; o
+`ENFORCE_INTENTS_TO_MATCH_INTENT_FILTERS` (compat change 161252188) não é a causa
+(testado habilitado/desabilitado); IntentFirewall sem regras; `defer_boot_completed_broadcast`
+(desativado via `device_config`) não é a causa; `stopped`, `exported`, permissão,
+visibilidade de pacote, uid do remetente e flags todos eliminados. **Causa raiz do
+filtro não identificada** — não bloqueia mais, pois o `LOCKED_BOOT_COMPLETED` resolve.
+
+Nota: o `LOCKED_BOOT_COMPLETED` é enviado antes do STA estar pronto em alguns boots; o
+retry/backoff do `P2pReceiver` cria o grupo no canal correto quando o STA associa (nos 2
+boots medidos o STA já estava associado no momento do LOCKED).
