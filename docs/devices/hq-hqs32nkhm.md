@@ -96,22 +96,29 @@ Free Your Cast. Nothing here is a recommendation about the vendor's choices.
 
 ## Free Your Cast on this TV
 
-Not installed yet — the receiver is alpha. When it is, fill in:
+Installed as a **privileged system app** since 2026-12-01 (see
+[System alterations for the receiver](#system-alterations-for-the-receiver-2026-12-0102)):
 
-- Installed: _(debug build / privileged / root — TBD)_
-- Miracast: _(works / partial / fails — TBD)_
-- AirPlay / Google Cast / DLNA: _(TBD)_
-- Settings that mattered: _(TBD — expected: channel = STA, passive discovery)_
+- Installed: **priv-app** — `/system/priv-app/FreeYourCast/FreeYourCast.apk` (+ allowlist
+  `/system/etc/permissions/privapp-permissions-freeyourcast.xml`), debug build.
+- Miracast: **works end-to-end from the receiver** (Galaxy → TV, discovery, ~1.7 s connect)
+  **when the app is in the foreground**; `createGroup ok: canal=1 freq=2412MHz`, SCC.
+- AirPlay / Google Cast / DLNA: not implemented yet (stubs in the app).
+- Settings that mattered: channel = STA (channel 1 / 2412 MHz), passive discovery.
+- **Not auto-starting at boot yet** — see
+  [Limitação conhecida: boot](#limitação-conhecida-boot-sem-grupo-issue-3-e2e-1-1-diz-causa-identificada-2-diz).
 
 Requirements from [`../CONTRATO.md`](../CONTRATO.md) to verify here first: **C-01** (boot group on STA
 channel, passive), **C-02** (≥95% idle pings), **C-04** (no `channels[14]` in passive mode),
-**C-11** (group channel == STA channel).
+**C-11** (group channel == STA channel). C-02/C-04/C-11 measured green with the receiver up;
+C-01 blocked by the boot issue below.
 
 ## Not tested
 
-A Free Your Cast install on this unit; several days of continuous use; a cold power cut; 5 GHz behaviour
+Several days of continuous use; a cold power cut; 5 GHz behaviour
 (the module is 2.4 GHz only); multiple simultaneous mirroring sources; HDMI/tuner picture; CEC; and any
-behaviour after a factory reset.
+behaviour after a factory reset. Free Your Cast install itself is covered above (foreground works;
+auto-start at boot blocked).
 
 ## Alteração de sistema feita para o receptor (2026-11-29)
 
@@ -133,6 +140,49 @@ recursos do fabricante no boot. **Não faz parte do app**: é configuração do 
 
 Sem essa entrada, o receptor não sobe sozinho após reinício neste aparelho. Os apps concorrentes
 (MaxShare e Kindlink) não foram alterados: o tratamento deles está no ticket #18, opt-in.
+
+## System alterations for the receiver (2026-12-01/02)
+
+Device-level changes made to get the receiver running as a privileged app with background
+location. **Not part of the APK** — device configuration, each one reversible.
+
+### 1. Priv-app install
+
+- APK: `/system/priv-app/FreeYourCast/FreeYourCast.apk` (root:root, 0644).
+- Allowlist: `/system/etc/permissions/privapp-permissions-freeyourcast.xml` — grants
+  `CONFIGURE_WIFI_DISPLAY`. **Inert on this build**: `ro.control_privapp_permissions` is
+  empty, so the allowlist mechanism never runs and the permission stays `granted=false`
+  (the stock receiver has it because it is platform-signed).
+- Default-permissions: `/system/etc/default-permissions/freeyourcast-defaults.xml` — tried
+  as a grant path for `ACCESS_BACKGROUND_LOCATION`; had no effect (kept for reference,
+  removable).
+- Pitfall: same `versionCode` in `/data` and `/system` makes Android drop the system copy
+  (`Expecting better updated system app`). Fix: `pm uninstall` (removes only the `/data`
+  update). `adb remount` does not persist across reboots — redo on every APK change.
+
+### 2. Background location grant (`ACCESS_BACKGROUND_LOCATION`)
+
+Why: without it Android 12+ denies location to an FGS started at boot and `createGroup`
+fails (issue #23 root cause). On this build the UI has no "Allow all the time" option,
+`pm grant`/`appops`/`default-permissions` are all blocked by the `APPLY_RESTRICTION` flag,
+which is re-applied on every boot.
+
+- File edited: `/data/misc_de/0/apexdata/com.android.permission/runtime-permissions.xml` —
+  in our `<package>` entry: `ACCESS_BACKGROUND_LOCATION granted="false" flags="4301"` →
+  `granted="true" flags="2100"` (0x2100 = `RESTRICTION_UPGRADE_EXEMPT`, the same hex the
+  stock receiver carries). After reboot the system normalised flags to `2300`, keeping the
+  exemption.
+- Result: appop leaves `foreground` mode; `createGroup ok: canal=1 freq=2412MHz` from a
+  background FGS, no UI opened; grant survived 2 reboots.
+- **Backups**: `/data/local/tmp/bkp/runtime-permissions.xml.bak` (original) and `.bak2`
+  (post-edit); copies on the Mac at `/private/tmp/mirtest/`.
+- **Reversal**: restore `.bak` over the file (`adb root`) + reboot. The original content is
+  this build's default; the system re-applies the restriction by itself.
+
+### 3. Not changed
+
+- Stock receivers (MaxShare, `com.screenshare.platform`, Kindlink) — opt-in via issue #18.
+- The `hi_lowram_config.xml` KillWhiteList entry above (2026-11-29) remains in place.
 
 ## Medições do receptor (2026-11-29, issue #3)
 
@@ -183,11 +233,33 @@ Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
   testado nesta medição.
 
 
-## Limitação conhecida: boot sem grupo (issue #3, E2E-1, 1 dez)
+## Limitação conhecida: boot sem grupo (issue #3, E2E-1, 1 dez; causa identificada 2 dez)
+
+**Causa raiz do `createGroup` falhando (identificada em 2 dez):** o `createGroup` exige
+acesso efetivo a localização e o Android 12+ **nega localização a um foreground service
+iniciado em background** (appop de localização em modo `foreground`). Medido em A/B no mesmo
+minuto: foreground → `createGroup ok: canal=1 freq=2412MHz`; background →
+`SecurityException: UID … has no location permission` no `getScanResults` + `createGroup
+reason=0`. O receptor de fábrica não sofre disso porque tem `ACCESS_BACKGROUND_LOCATION`
+`granted=true` com a flag `RESTRICTION_UPGRADE_EXEMPT` (mesmo mecanismo replicado no app —
+ver [System alterations](#system-alterations-for-the-receiver-2026-12-0102)). Com a permissão
+concedida, **`createGroup` em background funciona** (grupo `DIRECT-…-FreeYourCast`, canal 1,
+SCC) e o grant sobrevive a reboot.
+
+**Bloqueio remanescente (2 dez):** o app ainda não inicia sozinho no boot porque o
+`BOOT_COMPLETED` **não é entregue** ao `BootReceiver` — o broadcast é enfileirado e
+finalizado sem dispatch (`receiversSize:0`, `terminalCount=0`). Outras actions
+(`LOCKED_BOOT_COMPLETED`, `TEST`) chegam ao mesmo receiver, e `BOOT_COMPLETED` chega a
+outros pacotes (Netflix, stremio, zeasn, `screenshare.platform`); o nosso pacote está
+`stopped=false`, `exported=true`, `RECEIVE_BOOT_COMPLETED` granted. Eliminados: stopped,
+exported, permissão, visibilidade de pacote, uid do remetente, flags, codePath. Fio aberto:
+`broadcastAllowList` em `collectReceiverComponents` (AMS). Efeito em cadeia: sem boot-start o
+enforcer da issue #18 não roda → os pacotes do fabricante reativam no boot.
+
+Histórico do diagnóstico (1 dez, antes da causa raiz):
 
 - Após `reboot`, o `createGroup` do receptor responde ERROR (reason=0) por vários minutos, com o framework em `InactiveState` e sem grupo no sistema. A remoção do grupo do fabricante volta reason=2 nesse estado.
 - O grupo do fabricante (`DIRECT-C0-…`, MaxShare, uid 10026) aparece cerca de 1 s após o primeiro `createGroup`. Nem `requestGroupInfo` nem o broadcast o mostram em todos os boots. Com o modo "Receptor deste app", a remoção é tentada mesmo com leitura vazia.
 - Renovar o canal Wi-Fi Direct depois da falha não resolveu (testado e revertido).
 - Reabrir o app (force-stop e abrir) cria o grupo de primeira: `canal=1`, 2412 MHz, SCC, ping ao roteador 20/20.
 - Efeito para o usuário: depois de ligar a TV, o espelhamento só funciona depois que o app é aberto. O boot automático sozinho não cumpre o C-01.
-- Causa não identificada. Acompanhado em issue própria.
