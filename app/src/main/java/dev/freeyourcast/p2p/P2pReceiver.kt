@@ -585,8 +585,16 @@ class P2pReceiver(
         staCallback = callback
     }
 
+    /**
+     * O callback chega na thread do ConnectivityManager. O estado do SettleBurst e do SettleTimer
+     * só é tocado na thread principal, por isso o evento é postado no Handler. Depois de stop,
+     * um evento já postado não agenda nada.
+     */
     private fun scheduleSettleFromEvent() {
-        settle.onEvent(SystemClock.elapsedRealtime())
+        handler.post {
+            if (!running) return@post
+            settle.onEvent(SystemClock.elapsedRealtime())
+        }
     }
 
     /** Runnable único do [SettleTimer] sobre o Handler principal. */
