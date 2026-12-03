@@ -343,8 +343,9 @@ internal class GroupStateMachine {
 
     private fun waitEffects(): List<GroupEffect> {
         if (retryScheduled) {
-            // Espera já agendada: repete a mensagem, sem trocar o timer. Backoff de falha fica como está.
-            return if (retryIsWait) listOf(GroupEffect.Publish(MSG_AGUARDANDO)) else emptyList()
+            // Timer já agendado (espera ou backoff de falha): mantém o timer, mas mostra o estado
+            // atual, para o aviso não ficar preso na falha anterior (NB-1).
+            return listOf(GroupEffect.Publish(MSG_AGUARDANDO))
         }
         markRetry(wait = true)
         return listOf(

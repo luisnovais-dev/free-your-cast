@@ -49,6 +49,19 @@ class GroupStateMachineTest {
     }
 
     @Test
+    fun `STA sem frequencia com backoff de falha pendente ainda publica aguardando (NB-1)`() {
+        val m = GroupStateMachine().apply { start() }
+        val gen = m.startAndCreateAt(2412)
+        m.onCreateFailed(gen, errorCode)
+        m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
+
+        val effects = m.reevaluate(null)
+
+        assertTrue(effects.contains(GroupEffect.Publish("aguardando Wi-Fi da TV")))
+        assertTrue(effects.none { it is GroupEffect.ScheduleRetry })
+    }
+
+    @Test
     fun `falhas de criacao sem grupo seguem 2, 4, 8 e 16 s sem pular degrau (finding 2)`() {
         val m = GroupStateMachine().apply { start() }
         val delays = mutableListOf<Long>()
@@ -263,7 +276,8 @@ class GroupStateMachineTest {
         assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L)), m.onUnavailable())
         // o timer disparou e ainda não há canal: tem que agendar de novo (N-A)
         assertEquals(listOf(GroupEffect.ScheduleRetry(60_000L)), m.onUnavailable())
-        assertEquals(emptyList<GroupEffect>(), m.reevaluate(null))
+        // Sem canal, o aviso aparece, mas o timer já agendado não é trocado.
+        assertEquals(listOf(GroupEffect.Publish("aguardando Wi-Fi da TV")), m.reevaluate(null))
     }
 
     @Test
