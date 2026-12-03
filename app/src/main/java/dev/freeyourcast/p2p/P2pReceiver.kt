@@ -6,11 +6,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.freeyourcast.config.ConfigRepository
@@ -67,12 +75,15 @@ internal class GroupCredentials(val networkName: String, val passphrase: String)
  * Concurrency)**: ler a frequência atual do STA e criar o grupo exatamente
  * nela.
  *
- * Fluxo:
- *  1. Ler `WifiInfo.frequency` do STA (sem disparar scan).
- *  2. Converter frequência → canal (ver [RadioChannels]).
- *  3. `WifiP2pConfig.Builder.setGroupOperatingFrequency(frequência)` (minSdk 29).
- *  4. Ficar em escuta passiva: **nenhum `discoverPeers`** — quem conecta é o
- *     remetente. A descoberta ativa, quando existir, é ticket próprio (#6).
+ * ## Divisão de responsabilidades
+ *
+ * - [ChannelPolicy] decide a frequência desejada, a partir do estado lido do STA.
+ * - [GroupStateMachine] decide o que fazer com o grupo (criar, manter, recriar, esperar,
+ *   remover). Não tem Android.
+ * - Esta classe lê o sistema, executa os efeitos da máquina e repassa os callbacks.
+ *
+ * Nenhum `discoverPeers` nem `startScan`: quem conecta é o remetente. A descoberta ativa,
+ * quando existir, é ticket próprio (#6).
  *
  * TODO(docs/CONTRATO.md): comportamento exato a replicar (nome do grupo,
  * passphrase, timeout de inatividade, serviço de provisionamento) está no
@@ -98,7 +109,24 @@ class P2pReceiver(
     private var channel: WifiP2pManager.Channel? = null
     private var running = false
     private var receiverRegistered = false
-    private var staleGroupRetried = false
+    private var staCallback: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * Nome do grupo alheio ativo, visto no broadcast de conexão (grupo de outro cliente, ex.: o do
+     * fabricante). requestGroupInfo não o expõe (visto em 1 dez), então o broadcast é a evidência.
+     * Limpo quando o broadcast deixa de mostrar grupo, ou quando a remoção termina.
+     */
+    private var foreignGroupName: String? = null
+
+    /** Única porta de agendamento da reavaliação, com a rajada do STA (F-L3, F-M1). */
+    private val settle = SettleTimer(
+        HandlerDelayedAction(),
+        SettleBurst(GroupStateMachine.MAX_SETTLE_DEFER_MS),
+    ) { decide(retry = false) }
+
+    private val machine = GroupStateMachine()
+    private val handler = Handler(Looper.getMainLooper())
+    private val retryRunnable = Runnable { decide(retry = true) }
 
     private val intentFilter = IntentFilter().apply {
         addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -109,10 +137,11 @@ class P2pReceiver(
 
     private val channelListener = object : WifiP2pManager.ChannelListener {
         override fun onChannelDisconnected() {
-            Log.w(TAG, "canal Wi-Fi Direct desconectado; recriando")
+            Log.w(TAG, "canal Wi-Fi Direct desconectado; recriando com backoff")
             channel = null
             publish { it.copy(groupActive = false, lastError = "canal perdido; recriando") }
-            if (running) ensureChannel()
+            // Sem recriação imediata: a máquina agenda a nova tentativa com backoff (loop de ~50 ms).
+            if (running) execute(machine.onChannelLost())
         }
     }
 
@@ -145,17 +174,21 @@ class P2pReceiver(
     fun start() {
         if (running) return
         running = true
-        staleGroupRetried = false
+        execute(machine.start())
         ensureChannel()
         registerReceiver()
+        registerStaCallback()
         applyConfiguration()
     }
 
     /** Reaplica as preferências sem reiniciar o serviço (chamado ao mudar config). */
     fun applyConfiguration() {
+        // D4 (b): só com o modo "Receptor deste app" o grupo alheio é removido.
+        machine.removeForeignAllowed = config.concurrentReceiver
         if (!running) return
         if (!config.wifiP2PEnable) {
-            removeGroup()
+            execute(machine.forgetOwnGroup())
+            removeOwnGroup(channel)
             publish {
                 it.copy(
                     running = false,
@@ -168,18 +201,31 @@ class P2pReceiver(
             return
         }
         publish { it.copy(running = true, lastError = null) }
-        createGroup()
+        decide(retry = false)
     }
 
     fun stop() {
         if (!running) return
         running = false
-        removeGroup()
+        execute(machine.stop())
+        unregisterStaCallback()
+        settle.cancel()
         unregisterReceiver()
-        channel?.let { ch ->
-            ch.close()
-        }
+        // O canal só fecha depois que a remoção do próprio grupo termina (a checagem é assíncrona).
+        val closing = channel
         channel = null
+        if (closing != null) {
+            // Prazo de segurança (F-L4): se o sistema não responder, o canal fecha mesmo assim.
+            var closed = false
+            val closeOnce = {
+                if (!closed) {
+                    closed = true
+                    closing.close()
+                }
+            }
+            handler.postDelayed({ closeOnce() }, GroupStateMachine.WATCHDOG_MS)
+            removeOwnGroup(closing) { closeOnce() }
+        }
         publish {
             it.copy(
                 running = false,
@@ -223,159 +269,361 @@ class P2pReceiver(
     }
 
     /**
-     * Resolve a frequência de operação do grupo:
-     *  1. override manual ([ConfigRepository.p2pListenChannel] ≠ 0);
-     *  2. frequência atual do STA — o caso padrão, SCC sem scan ativo.
+     * Leitura do STA para a política de canal. Só lê o estado corrente e a última
+     * varredura do sistema: **não dispara `startScan`** (C-04).
      */
-    private fun resolveOperatingFrequencyMhz(manual: Int): Int? {
-        if (manual != ConfigRepository.CHANNEL_FOLLOW_STA) {
-            val frequency = RadioChannels.channelToFrequencyMhz(manual)
-            if (frequency != null) return frequency
-            Log.w(TAG, "canal manual inválido ($manual); usando o canal do STA")
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun readSta(): StaSnapshot {
+        val info = wifiManager.connectionInfo
+        val scans = runCatching { wifiManager.scanResults }
+            .getOrDefault(emptyList())
+            .map { StaScanEntry(it.BSSID, it.frequency) }
+        // networkId é -1 para apps (redigido pelo sistema); o estado do supplicant é o sinal confiável.
+        return StaSnapshot(
+            associated = info?.supplicantState == SupplicantState.COMPLETED,
+            bssid = info?.bssid,
+            connectedMhz = info?.frequency ?: 0,
+            scanResults = scans,
+        )
+    }
+
+    /** Canal e permissão disponíveis para operar. Tenta reinicializar o canal se estiver nulo. */
+    private fun operable(): Boolean {
+        if (channel == null) ensureChannel()
+        return channel != null && hasP2pPermission()
+    }
+
+    /** Conexão encerrada: mesmas guardas de canal e permissão que o caminho de config (N-D). */
+    private fun connectionGone() {
+        if (!running || !config.wifiP2PEnable) return
+        if (!operable()) {
+            execute(machine.onUnavailable())
+            return
         }
-        return staFrequencyMhz()
+        execute(machine.onConnectionGone(machine.generation, desiredFrequency()))
+    }
+
+    /** Broadcast sem grupo: só zera o grupo próprio depois que o sistema confirmar a ausência. */
+    private fun noGroupBroadcast() {
+        if (!running || !config.wifiP2PEnable) return
+        if (!operable()) {
+            execute(machine.onUnavailable())
+            return
+        }
+        execute(machine.onNoGroupBroadcast(machine.generation, desiredFrequency()))
+    }
+
+    /** Consulta o sistema: só se o grupo sumiu é que a máquina esquece o grupo próprio. */
+    @Suppress("MissingPermission")
+    private fun confirmGroupAbsent(effect: GroupEffect.ConfirmGroupAbsent) {
+        val ch = channel ?: return
+        if (!hasP2pPermission()) return
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (effect.generation != machine.generation) return@requestGroupInfo
+            if (group == null) {
+                Log.i(TAG, "grupo próprio não existe mais no sistema")
+                execute(machine.onConnectionGone(effect.generation, desiredFrequency()))
+            }
+        }
     }
 
     /**
-     * Frequência (MHz) em que o STA está associado agora.
-     * Lê o estado corrente — **não dispara `startScan`**.
+     * Remove o grupo que ocupa o slot, seja de quem for (D4 b). Confere antes se ainda existe
+     * grupo, para não remover à toa.
      */
-    @Suppress("DEPRECATION", "MissingPermission")
-    private fun staFrequencyMhz(): Int? {
-        val info = wifiManager.connectionInfo
-        val current = info?.frequency
-        if (current != null && current > 0 && info.networkId != -1) return current
+    @Suppress("MissingPermission")
+    private fun removeForeignGroup(effect: GroupEffect.RemoveForeignGroup) {
+        val ch = channel ?: run {
+            execute(machine.onUnavailable())
+            return
+        }
+        if (!hasP2pPermission()) return
+        // Sem requestGroupInfo aqui: ele não expõe o grupo de outro cliente (1 dez). removeGroup
+        // remove o grupo ativo do sistema. Se não havia grupo, a falha cai no backoff e a criação segue.
+        Log.w(TAG, "removendo grupo alheio ${foreignGroupName ?: "(sem nome)"} do slot (modo Receptor deste app)")
+        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                Log.i(TAG, "grupo alheio removido")
+                foreignGroupName = null
+                execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = true))
+            }
 
-        // Rede conhecida mas sem associação ativa: lê a frequência já coletada na
-        // última varredura do sistema (leitura não dispara scan).
-        val targetBssid = info?.bssid
-        val scanned = wifiManager.scanResults
-            .firstOrNull { targetBssid != null && it.BSSID == targetBssid }
-            ?.frequency
-            ?.takeIf { it > 0 }
-        if (scanned != null) return scanned
-
-        Log.w(TAG, "frequência do STA desconhecida; grupo cai no canal padrão do driver")
-        return null
+            override fun onFailure(reason: Int) {
+                Log.w(TAG, "remoção do grupo alheio falhou (reason=$reason)")
+                execute(machine.onRemoveDone(effect.generation, desiredFrequency(), success = false))
+            }
+        })
     }
 
-    @Suppress("DEPRECATION", "MissingPermission")
-    private fun createGroup() {
-        val ch = channel ?: run {
-            publish { it.copy(lastError = "canal Wi-Fi Direct indisponível") }
-            return
+    /** Frequência desejada agora, pela política de canal. Null = sem frequência conhecida. */
+    private fun desiredFrequency(): Int? =
+        ChannelPolicy.operatingChoice(config.p2pListenChannel, readSta()).frequencyMhz
+
+    /**
+     * Pede à máquina uma decisão sobre o grupo. Retry e evento usam o mesmo caminho,
+     * mas só o timer avança o backoff.
+     */
+    private fun decide(retry: Boolean) {
+        if (!running || !config.wifiP2PEnable) return
+        if (channel == null) {
+            // Nova tentativa também reinicializa o canal (N-C): sem isso, um canal nulo no start nunca volta.
+            ensureChannel()
+            if (channel == null) {
+                execute(machine.onUnavailable())
+                publish { it.copy(lastError = "canal Wi-Fi Direct indisponível") }
+                return
+            }
         }
         if (!hasP2pPermission()) {
             Log.e(TAG, "permissão Wi-Fi Direct ausente; grupo não criado")
+            execute(machine.onUnavailable())
             publish { it.copy(lastError = "permissão Wi-Fi Direct ausente") }
             return
         }
+        val desired = desiredFrequency()
+        Log.d(TAG, "decisão: retry=$retry desired=$desired")
+        execute(if (retry) machine.retryFired(desired) else machine.reevaluate(desired))
+    }
 
-        val manual = config.p2pListenChannel
-        val frequency = resolveOperatingFrequencyMhz(manual)
-        val forced = manual != ConfigRepository.CHANNEL_FOLLOW_STA
-        val listener = actionListener("createGroup", frequency, forced)
-
-        if (frequency != null) {
-            // minSdk 29: frequência explícita no config => canal do grupo = canal do STA (C-11).
-            // Sem endereço de peer, o Builder exige nome de rede e senha: o próprio
-            // grupo define essas credenciais (geradas uma vez por processo, nunca logadas).
-            val wifiConfig = buildGroupConfig(groupCredentials, frequency)
-            p2pManager.createGroup(ch, wifiConfig, listener)
-        } else {
-            // Frequência do STA desconhecida (caso raro, sem associação ativa): o driver
-            // escolhe o canal. SCC não é garantido nesse caso — a UI sinaliza o erro.
-            p2pManager.createGroup(ch, listener)
+    /** Traduz os efeitos da máquina em chamadas ao sistema e aos timers. */
+    private fun execute(effects: List<GroupEffect>) {
+        effects.forEach { effect ->
+            when (effect) {
+                is GroupEffect.CreateGroup -> createOnSystem(effect)
+                is GroupEffect.RemoveGroup -> removeThenDecide(effect.generation)
+                is GroupEffect.ScheduleRetry -> {
+                    handler.removeCallbacks(retryRunnable)
+                    handler.postDelayed(retryRunnable, effect.delayMs)
+                }
+                is GroupEffect.ScheduleSettle -> settle.scheduleSettle(effect.delayMs)
+                GroupEffect.CancelTimers -> {
+                    handler.removeCallbacks(retryRunnable)
+                    settle.cancel()
+                }
+                is GroupEffect.RequestGroupInfo -> requestGroupInfo(effect)
+                is GroupEffect.ConfirmGroupAbsent -> confirmGroupAbsent(effect)
+                is GroupEffect.RemoveForeignGroup -> removeForeignGroup(effect)
+                is GroupEffect.Publish -> publish { it.copy(lastError = effect.lastError) }
+            }
         }
     }
 
-    private fun actionListener(op: String, frequency: Int?, forced: Boolean) =
-        object : WifiP2pManager.ActionListener {
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun createOnSystem(effect: GroupEffect.CreateGroup) {
+        val ch = channel ?: run {
+            execute(machine.onUnavailable())
+            return
+        }
+        Log.i(TAG, "criando grupo na frequência ${effect.frequencyMhz} MHz")
+        // minSdk 29: frequência explícita => canal do grupo = canal do STA (C-11). Sem endereço
+        // de peer, o Builder exige nome de rede e senha: o próprio grupo define essas
+        // credenciais (geradas uma vez por processo, nunca logadas).
+        val wifiConfig = buildGroupConfig(groupCredentials, effect.frequencyMhz)
+        p2pManager.createGroup(ch, wifiConfig, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                val channelNumber = frequency?.let { RadioChannels.frequencyMhzToChannel(it) }
-                Log.i(
-                    TAG,
-                    "$op ok: canal=$channelNumber freq=${frequency}MHz " +
-                        "origem=${if (forced) "configuração manual" else "canal do STA"}",
-                )
+                if (effect.generation != machine.generation) {
+                    // Sucesso que chegou depois de desligar ou de uma troca de geração: não pode ficar no ar.
+                    Log.w(TAG, "grupo criado após desligar; removendo")
+                    removeOwnGroup(ch)
+                    return
+                }
+                val channelNumber = RadioChannels.frequencyMhzToChannel(effect.frequencyMhz)
+                Log.i(TAG, "createGroup ok: canal=$channelNumber freq=${effect.frequencyMhz}MHz")
                 publish {
-                    staleGroupRetried = false
                     it.copy(
                         running = true,
                         groupActive = true,
                         channel = channelNumber,
-                        frequencyMhz = frequency,
+                        frequencyMhz = effect.frequencyMhz,
                         lastError = null,
                     )
                 }
+                execute(machine.onCreateSucceeded(effect.generation, effect.frequencyMhz))
             }
 
             override fun onFailure(reason: Int) {
-                // BUSY no createGroup: sobrou um grupo do processo anterior, com outras
-                // credenciais. Remove e recria uma vez; sem essa limpeza, a UI mostraria
-                // SSID e senha que não batem com o grupo real.
-                if (op == "createGroup" && reason == WifiP2pManager.BUSY) {
-                    onGroupBusy()
-                    return
-                }
-                Log.e(TAG, "$op falhou (reason=$reason)")
-                publish { it.copy(groupActive = false, lastError = "createGroup falhou ($reason)") }
+                Log.e(TAG, "createGroup falhou (reason=$reason)")
+                execute(machine.onCreateFailed(effect.generation, reason))
             }
-        }
+        })
+    }
 
     /**
-     * BUSY no createGroup: já existe um grupo no sistema. Pergunta qual é antes de agir:
-     *  - grupo com as nossas credenciais: está ativo, só sincroniza o estado (sem remover,
-     *    para não derrubar um celular conectado);
-     *  - grupo de outro processo (credenciais antigas): remove e recria uma vez.
+     * Falha de criação (BUSY ou ERROR): pergunta qual grupo existe antes de agir:
+     *  - grupo com as nossas credenciais: só registra o estado, sem remover (não derruba
+     *    um celular conectado);
+     *  - grupo de outro processo deste app: remove uma vez e reavalia;
+     *  - grupo de outro (ex.: o do fabricante): com o modo "Receptor deste app", é removido (D4 b);
+     *    sem o modo, não é tocado e a leitura é repetida depois.
      */
-    @Suppress("MissingPermission") // permissão checada em hasP2pPermission() antes da chamada
-    private fun onGroupBusy() {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
+    @Suppress("MissingPermission") // permissão checada em decide() antes da chamada
+    private fun requestGroupInfo(effect: GroupEffect.RequestGroupInfo) {
+        val ch = channel
+        if (ch == null || !hasP2pPermission()) {
+            execute(machine.onUnavailable())
+            return
+        }
         p2pManager.requestGroupInfo(ch) { group ->
-            // Só grupos deste app (padrão DIRECT-…-FreeYourCast) de outro processo. Outros grupos
-            // do sistema (ex.: o da própria TV) não são nossos e não são removidos.
-            val stale = group != null &&
-                group.networkName != groupCredentials.networkName &&
-                OWN_GROUP_SSID.matches(group.networkName ?: "")
-            if (stale && !staleGroupRetried) {
-                staleGroupRetried = true
-                Log.w(TAG, "grupo de outro processo no sistema; removendo e recriando")
-                removeGroupThen { createGroup() }
-            } else if (stale) {
-                // Grupo de outro processo continua no sistema: não é o nosso grupo.
-                Log.w(TAG, "grupo de outro processo ainda ativo; receptor não está no grupo")
-                publish { it.copy(groupActive = false, lastError = "outro grupo Wi-Fi Direct ativo") }
-            } else {
-                publish { it.copy(groupActive = group != null) }
+            if (effect.generation != machine.generation) return@requestGroupInfo
+            Log.i(TAG, "grupo do sistema após falha de criação: ${group?.networkName ?: "nenhum"}")
+            val name = group?.networkName
+            val ours = group != null && name == groupCredentials.networkName
+            val foreign = group != null && !ours && OWN_GROUP_SSID.matches(name ?: "")
+            when {
+                ours -> {
+                    publish { it.copy(groupActive = true, lastError = null) }
+                    execute(machine.onOwnGroupSeen(effect.generation, desiredFrequency()))
+                }
+
+                foreign -> {
+                    Log.w(TAG, "grupo de outro processo no sistema")
+                    execute(machine.onForeignGroup(effect.generation))
+                }
+
+                group == null -> execute(
+                    machine.onNoGroupVisible(effect.generation, foreignSeenByBroadcast = foreignGroupName != null),
+                )
+
+                else -> {
+                    // Grupo alheio (ex.: do fabricante) ocupa o lugar: não removemos, tentamos de novo depois.
+                    publish { it.copy(groupActive = true) }
+                    execute(machine.onOtherGroup(effect.generation))
+                }
             }
         }
     }
 
-    /** Remove o grupo do sistema e executa [next] em qualquer resultado. */
-    private fun removeGroupThen(next: () -> Unit) {
+    /** Remove o grupo do sistema e, em qualquer resultado, reavalia com a frequência atual. */
+    @Suppress("MissingPermission") // permissão checada em operable() antes da chamada
+    private fun removeThenDecide(generation: Int) {
+        if (!operable()) {
+            execute(machine.onUnavailable())
+            return
+        }
         val ch = channel ?: return
-        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() = next()
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "removeGroup antes de recriar falhou (reason=$reason)")
-                next()
+        // A API remove o grupo ativo no momento da chamada. Antes de remover, confirma que é o nosso.
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (generation != machine.generation) return@requestGroupInfo
+            val ours = group?.networkName == groupCredentials.networkName
+            when {
+                group == null -> execute(machine.onRemoveDone(generation, desiredFrequency(), success = true))
+                !ours -> {
+                    Log.w(TAG, "grupo alheio no sistema; não removido")
+                    execute(machine.onRemoveSkipped(generation))
+                }
+                else -> p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        Log.i(TAG, "grupo removido para reavaliar o canal")
+                        execute(machine.onRemoveDone(generation, desiredFrequency(), success = true))
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        Log.w(TAG, "removeGroup falhou (reason=$reason)")
+                        execute(machine.onRemoveDone(generation, desiredFrequency(), success = false))
+                    }
+                })
             }
-        })
+        }
     }
 
-    private fun removeGroup() {
-        val ch = channel ?: return
-        if (!hasP2pPermission()) return
-        p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                Log.i(TAG, "grupo removido")
+    /**
+     * Remove o grupo do sistema só se for o nosso (mesmas credenciais), sem tocar em grupo alheio
+     * como o do fabricante (F-L2). Chama [then] ao terminar, mesmo quando nada foi removido.
+     */
+    @Suppress("MissingPermission")
+    private fun removeOwnGroup(ch: WifiP2pManager.Channel?, then: () -> Unit = {}) {
+        if (ch == null || !hasP2pPermission()) {
+            then()
+            return
+        }
+        p2pManager.requestGroupInfo(ch) { group ->
+            if (group?.networkName != groupCredentials.networkName) {
+                Log.i(TAG, "nenhum grupo próprio para remover")
+                then()
+                return@requestGroupInfo
             }
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "removeGroup falhou (reason=$reason)")
+            p2pManager.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    Log.i(TAG, "grupo removido")
+                    then()
+                }
+
+                override fun onFailure(reason: Int) {
+                    Log.w(TAG, "removeGroup falhou (reason=$reason)")
+                    then()
+                }
+            })
+        }
+    }
+
+    // -------------------------------------------------- acompanhar o STA (C-06)
+
+    /**
+     * Acompanha o STA com um [ConnectivityManager.NetworkCallback] de Wi-Fi. Cada evento só
+     * agenda uma releitura com atraso, porque o STA precisa terminar a reassociação. A
+     * frequência vem de [readSta] (WifiManager), não do transporte do callback.
+     */
+    private fun registerStaCallback() {
+        if (staCallback != null) return
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleSettleFromEvent()
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) = scheduleSettleFromEvent()
+
+            override fun onLost(network: Network) {
+                Log.i(TAG, "STA sem rede; aguardando reassociação")
             }
-        })
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        cm.registerNetworkCallback(request, callback)
+        staCallback = callback
+    }
+
+    /**
+     * O callback chega na thread do ConnectivityManager. O estado do SettleBurst e do SettleTimer
+     * só é tocado na thread principal, por isso o evento é postado no Handler. Depois de stop,
+     * um evento já postado não agenda nada.
+     */
+    private fun scheduleSettleFromEvent() {
+        handler.post {
+            if (!running) return@post
+            settle.onEvent(SystemClock.elapsedRealtime())
+        }
+    }
+
+    /** Runnable único do [SettleTimer] sobre o Handler principal. */
+    private inner class HandlerDelayedAction : DelayedAction {
+        private var pending: Runnable? = null
+
+        override fun replace(delayMs: Long, action: () -> Unit) {
+            cancelPending()
+            val runnable = Runnable {
+                pending = null
+                action()
+            }
+            pending = runnable
+            handler.postDelayed(runnable, delayMs)
+        }
+
+        override fun cancelPending() {
+            pending?.let { handler.removeCallbacks(it) }
+            pending = null
+        }
+    }
+
+    private fun unregisterStaCallback() {
+        val callback = staCallback ?: return
+        staCallback = null
+        runCatching {
+            appContext.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        }
     }
 
     // ------------------------------------------------------------- conexões
@@ -389,23 +637,39 @@ class P2pReceiver(
                 TAG,
                 "grupo ativo: ${group.networkName} (${group.clientList.size} cliente(s))",
             )
-            publish {
-                it.copy(
-                    groupActive = true,
-                    networkName = group.networkName,
-                    address = p2pIpv4Address(),
-                )
+            if (group.networkName == groupCredentials.networkName) {
+                foreignGroupName = null
+                publish {
+                    it.copy(
+                        groupActive = true,
+                        networkName = group.networkName,
+                        address = p2pIpv4Address(),
+                    )
+                }
+            } else {
+                // Grupo de outro cliente (ex.: o do fabricante): não é o nosso, não aparece como nosso.
+                foreignGroupName = group.networkName
+                publish { it.copy(groupActive = false, networkName = null, address = null) }
+                // Um rádio só: grupo alheio no ar significa que o nosso já não existe (F-R2).
+                if (running && config.wifiP2PEnable) {
+                    execute(machine.onForeignGroupSeen(machine.generation, desiredFrequency()))
+                }
             }
         } else if (group != null) {
             // Papel de cliente não é esperado nesta arquitetura (o TV é o alvo).
             Log.w(TAG, "grupo em papel de cliente — inesperado; recriando como owner")
             publish { it.copy(groupActive = false, lastError = "grupo em papel de cliente") }
-            if (running && config.wifiP2PEnable) createGroup()
+            if (running && config.wifiP2PEnable) {
+                connectionGone()
+            }
         } else {
-            // Sem conexão: volta a escutar no canal do STA.
-            Log.i(TAG, "conexão P2P encerrada; recriando grupo passivo")
+            // Sem conexão: volta a escutar no canal do STA. O grupo próprio não existe mais.
+            Log.i(TAG, "broadcast de conexão sem grupo")
+            foreignGroupName = null
             publish { it.copy(groupActive = false, address = null) }
-            if (running && config.wifiP2PEnable) createGroup()
+            if (running && config.wifiP2PEnable) {
+                noGroupBroadcast()
+            }
         }
     }
 

@@ -30,7 +30,10 @@ app/
     │   │   ├── dlna/DlnaRenderer.kt        [stub]
     │   │   └── discovery/MdnsAdvertiser.kt [stub]
     │   └── res/                    strings (pt-BR), tema, preferences.xml, vetores
-    └── test/java/dev/freeyourcast/p2p/  RadioChannelsTest, ChannelPolicyTest, GroupStateMachineTest  [concreto]
+    └── test/java/dev/freeyourcast/p2p/  RadioChannelsTest, ChannelPolicyTest, GroupStateMachineTest,
+                                        ForeignGroupRemovalTest, NoGroupBroadcastTest,
+                                        SettleBurstTest, SettleTimerTest, GroupCredentialsTest,
+                                        WifiP2pGroupConfigTest  [concreto]
 ```
 
 ## Concreto vs stub
