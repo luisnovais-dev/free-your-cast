@@ -34,6 +34,16 @@ class GroupStateMachineTest {
     }
 
     @Test
+    fun `tres broadcasts sem grupo com criacao em voo geram uma unica criacao (AC4, I2)`() {
+        val m = GroupStateMachine().apply { start() }
+        val effects = mutableListOf<GroupEffect>()
+        effects += m.reevaluate(2412)
+        repeat(3) { effects += m.onNoGroupBroadcast(m.generation, desired = 2412) }
+
+        assertEquals(1, effects.filterIsInstance<GroupEffect.CreateGroup>().size)
+    }
+
+    @Test
     fun `backoff segue 2, 4, 8, 16 e depois 60 segundos`() {
         val m = GroupStateMachine().apply { start() }
         val delays = mutableListOf<Long>()
