@@ -36,21 +36,19 @@
     <!-- Operações Wi-Fi Direct (WifiP2pManager) a partir do targetSdk 33+. -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
 
-    <!-- Pedida no start em todas as versões: a frequência do STA (WifiInfo, base
-         do SCC) só é exposta com localização concedida, inclusive no Android 13+
-         (verificado na TV, API 34). A permissão fica sem maxSdkVersion. A
-         varredura temporária (#6) não depende dela além disso. COARSE vem junto
-         com FINE (exigência do lint e do runtime). -->
-    <!-- Necessária para operar o Wi-Fi Direct até o Android 12; no modo de
-         descoberta ATIVA também a partir do Android 13 (varredura de peers).
-         O modo PASSIVE (padrão) não dispara scan nenhum. COARSE vem junto com
-         FINE (exigência do lint e do runtime do Android). -->
+    <!-- Localização (COARSE + FINE, exigidas juntas pelo lint e pelo runtime):
+         a frequência do STA (WifiInfo, base do SCC) só é exposta com localização
+         concedida, inclusive no Android 13+ (verificado na TV, API 34) — por isso
+         sem maxSdkVersion. Wi-Fi Direct exige localização até o Android 12 e, no
+         modo de descoberta ATIVA, também a partir do Android 13 (varredura de
+         peers); o modo PASSIVE (padrão) não dispara scan nenhum. A varredura
+         temporária (#6) não depende dela. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Localização em background: sem ela o Android 12+ nega localização ao FGS
          iniciado em BOOT_COMPLETED e o createGroup falha (issue #3/#23). É a mesma
          permissão que o receptor de fábrica declara. Em targetSdk 34 ela exige grant
-         manual em Configurações > Apps > FreeYourCast > Permissões > Localização >
+         manual em Configurações > Apps > Free Your Cast > Permissões > Localização >
          "Permitir sempre" (pm grant não concede). -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />

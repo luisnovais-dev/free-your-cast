@@ -111,15 +111,16 @@ Installed as a **privileged system app** since 2026-12-01 (see
 
 Requirements from [`../CONTRATO.md`](../CONTRATO.md) to verify here first: **C-01** (boot group on STA
 channel, passive), **C-02** (≥95% idle pings), **C-04** (no `channels[14]` in passive mode),
-**C-11** (group channel == STA channel). C-02/C-04/C-11 measured green with the receiver up;
-C-01 blocked by the boot issue below.
+**C-11** (group channel == STA channel). C-02/C-04/C-11 measured green with the receiver up
+(build do main, 29/11); C-01 validado em 2 dez no build que integra esta PR e a #20
+(E2E-1 abaixo).
 
 ## Not tested
 
 Several days of continuous use; a cold power cut; 5 GHz behaviour
 (the module is 2.4 GHz only); multiple simultaneous mirroring sources; HDMI/tuner picture; CEC; and any
 behaviour after a factory reset. Free Your Cast install itself is covered above (foreground works;
-auto-start at boot blocked).
+auto-start at boot validado em 2 dez — E2E-1 abaixo).
 
 ## Alteração de sistema feita para o receptor (2026-11-29)
 
@@ -233,7 +234,6 @@ Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
   `/data/misc/adb/adb_keys`, equivalente ao aceite do prompt. O aceite pela tela da TV não foi
   testado nesta medição.
 
-
 ## E2E-1 resolvido: boot com grupo (issue #3, 2 dez)
 
 **O receptor agora sobe sozinho no boot e cria o grupo no canal do STA** — validado em 2
@@ -273,3 +273,12 @@ filtro não identificada** — não bloqueia mais, pois o `LOCKED_BOOT_COMPLETED
 Nota: o `LOCKED_BOOT_COMPLETED` é enviado antes do STA estar pronto em alguns boots; o
 retry/backoff do `P2pReceiver` cria o grupo no canal correto quando o STA associa (nos 2
 boots medidos o STA já estava associado no momento do LOCKED).
+
+## Receptor: F-R2 (#24) — registro em aparelho
+
+O caso F-R2 (grupo alheio ocupando o slot sem broadcast sem grupo, com o grupo próprio
+ativo) **não foi observado nesta TV** durante toda a investigação (29/11 – 2/12) — conforme
+registrado na própria issue. A correção (TDD: teste RED em `GroupStateMachineTest` antes da
+correção mínima) está nesta entrega; a integração no `P2pReceiver` (4 linhas, "um rádio só")
+acompanha o código da issue #3 na PR #20.
+
