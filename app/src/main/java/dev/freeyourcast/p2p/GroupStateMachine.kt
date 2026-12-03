@@ -58,13 +58,15 @@ internal class GroupStateMachine {
     var ownFrequencyMhz: Int? = null
         private set
 
-    /** Próxima posição do backoff; avança com timer e com falha de criação. */
+    /** Próxima posição do backoff; avança só quando o timer de nova leitura dispara (retryFired). */
     var waitAttempt = 0
         private set
 
     private var createInFlight = false
     private var removeInFlight = false
     private var retryScheduled = false
+    /** O timer agendado é de espera por frequência do STA, não de backoff de falha (finding 3). */
+    private var retryIsWait = false
     private var pendingFrequencyMhz: Int? = null
     private var foreignRetried = false
     private var foreignRemovals = 0
@@ -110,7 +112,8 @@ internal class GroupStateMachine {
             GroupDecision.Wait -> waitEffects()
             GroupDecision.Keep -> cancelRetry()
             // Com um retry agendado (falha recente), evento não cria: o timer decide, com o backoff.
-            is GroupDecision.Create -> if (retryScheduled) emptyList() else create(decision.frequencyMhz)
+            // Espera por frequência termina quando ela chega. Backoff de falha ainda bloqueia o evento.
+            is GroupDecision.Create -> if (retryScheduled && !retryIsWait) emptyList() else create(decision.frequencyMhz)
             is GroupDecision.Recreate -> {
                 val cancel = cancelRetry()
                 removeInFlight = true
@@ -189,7 +192,7 @@ internal class GroupStateMachine {
         removeInFlight = false
         foreignRemovalInFlight = false
         pendingFrequencyMhz = null
-        retryScheduled = true
+        markRetry(wait = false)
         return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)))
     }
 
@@ -226,14 +229,13 @@ internal class GroupStateMachine {
     fun onBusyWithoutGroup(generationOfCall: Int): List<GroupEffect> {
         if (generationOfCall != generation) return emptyList()
         val delay = ChannelPolicy.retryDelayMs(waitAttempt)
-        waitAttempt++
-        retryScheduled = true
+        markRetry(wait = false)
         return listOf(GroupEffect.ScheduleRetry(delay))
     }
 
     /** Sem canal ou sem permissão: não há o que tentar agora. Cancela a leitura pendente. */
     fun onUnavailable(): List<GroupEffect> {
-        retryScheduled = true
+        markRetry(wait = false)
         return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.WAIT_INTERVAL_MS))
     }
 
@@ -248,7 +250,7 @@ internal class GroupStateMachine {
             foreignRemovalInFlight = true
             return listOf(GroupEffect.RemoveForeignGroup(generation), armWatchdog())
         }
-        retryScheduled = true
+        markRetry(wait = false)
         return listOf(
             GroupEffect.Publish("outro grupo Wi-Fi Direct ativo"),
             GroupEffect.ScheduleRetry(ChannelPolicy.WAIT_INTERVAL_MS),
@@ -290,7 +292,7 @@ internal class GroupStateMachine {
         }
         if (!success) {
             waitAttempt++
-            retryScheduled = true
+            markRetry(wait = false)
             return listOf(
                 GroupEffect.Publish("removeGroup falhou"),
                 GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)),
@@ -335,14 +337,25 @@ internal class GroupStateMachine {
 
     /** Timer de segurança: se o callback da operação não chegar, o retryFired o descarta. */
     private fun armWatchdog(): GroupEffect {
-        retryScheduled = true
+        markRetry(wait = false)
         return GroupEffect.ScheduleRetry(WATCHDOG_MS)
     }
 
     private fun waitEffects(): List<GroupEffect> {
-        if (retryScheduled) return emptyList()
+        if (retryScheduled) {
+            // Espera já agendada: repete a mensagem, sem trocar o timer. Backoff de falha fica como está.
+            return if (retryIsWait) listOf(GroupEffect.Publish(MSG_AGUARDANDO)) else emptyList()
+        }
+        markRetry(wait = true)
+        return listOf(
+            GroupEffect.Publish(MSG_AGUARDANDO),
+            GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)),
+        )
+    }
+
+    private fun markRetry(wait: Boolean) {
         retryScheduled = true
-        return listOf(GroupEffect.ScheduleRetry(ChannelPolicy.retryDelayMs(waitAttempt)))
+        retryIsWait = wait
     }
 
     private fun cancelRetry(): List<GroupEffect> {
@@ -375,5 +388,8 @@ internal class GroupStateMachine {
 
         /** Teto para o adiamento da reavaliação por eventos contínuos do STA (F-L3). */
         const val MAX_SETTLE_DEFER_MS = 10_000L
+
+        /** Mensagem da espera por frequência do STA (decisão D1). */
+        const val MSG_AGUARDANDO = "aguardando Wi-Fi da TV"
     }
 }

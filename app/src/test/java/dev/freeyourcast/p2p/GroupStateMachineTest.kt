@@ -22,15 +22,55 @@ class GroupStateMachineTest {
     fun `sem frequencia agenda nova leitura e nao chama o driver`() {
         val m = GroupStateMachine().apply { start() }
         val effects = m.reevaluate(null)
-        assertEquals(listOf(GroupEffect.ScheduleRetry(2_000L)), effects)
+        assertEquals(
+            listOf(GroupEffect.Publish("aguardando Wi-Fi da TV"), GroupEffect.ScheduleRetry(2_000L)),
+            effects,
+        )
     }
 
     @Test
     fun `broadcasts repetidos sem frequencia nao consomem o backoff (F4)`() {
         val m = GroupStateMachine().apply { start() }
         m.reevaluate(null)
-        repeat(4) { assertEquals(emptyList<GroupEffect>(), m.reevaluate(null)) }
+        // Só repete a mensagem de espera: nenhum timer novo, nenhum avanço do backoff.
+        repeat(4) {
+            assertEquals(listOf(GroupEffect.Publish("aguardando Wi-Fi da TV")), m.reevaluate(null))
+        }
         assertEquals(0, m.waitAttempt)
+    }
+
+    @Test
+    fun `sem frequencia publica aguardando Wi-Fi da TV (D1, finding 1)`() {
+        val m = GroupStateMachine().apply { start() }
+
+        val effects = m.reevaluate(null)
+
+        assertTrue(effects.contains(GroupEffect.Publish("aguardando Wi-Fi da TV")))
+    }
+
+    @Test
+    fun `falhas de criacao sem grupo seguem 2, 4, 8 e 16 s sem pular degrau (finding 2)`() {
+        val m = GroupStateMachine().apply { start() }
+        val delays = mutableListOf<Long>()
+        repeat(4) {
+            m.reevaluate(2412)
+            val gen = m.generation
+            m.onCreateFailed(gen, errorCode)
+            delays += m.onNoGroupVisible(gen, foreignSeenByBroadcast = false)
+                .filterIsInstance<GroupEffect.ScheduleRetry>().single().delayMs
+            m.retryFired(2412)
+        }
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L), delays)
+    }
+
+    @Test
+    fun `frequencia que chega durante a espera cria na hora, sem esperar o timer (finding 3)`() {
+        val m = GroupStateMachine().apply { start() }
+        m.reevaluate(null)
+
+        val effects = m.reevaluate(2412)
+
+        assertTrue(effects.any { it is GroupEffect.CreateGroup })
     }
 
     @Test
