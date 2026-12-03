@@ -96,22 +96,31 @@ Free Your Cast. Nothing here is a recommendation about the vendor's choices.
 
 ## Free Your Cast on this TV
 
-Not installed yet — the receiver is alpha. When it is, fill in:
+Installed as a **privileged system app** since 2026-12-01 (see
+[System alterations for the receiver](#system-alterations-for-the-receiver-2026-12-0102)):
 
-- Installed: _(debug build / privileged / root — TBD)_
-- Miracast: _(works / partial / fails — TBD)_
-- AirPlay / Google Cast / DLNA: _(TBD)_
-- Settings that mattered: _(TBD — expected: channel = STA, passive discovery)_
+- Installed: **priv-app** — `/system/priv-app/FreeYourCast/FreeYourCast.apk` (+ allowlist
+  `/system/etc/permissions/privapp-permissions-freeyourcast.xml`), debug build.
+- Miracast: **works end-to-end from the receiver** (Galaxy → TV, discovery, ~1.7 s connect)
+  **when the app is in the foreground**; `createGroup ok: canal=1 freq=2412MHz`, SCC.
+- AirPlay / Google Cast / DLNA: not implemented yet (stubs in the app).
+- Settings that mattered: channel = STA (channel 1 / 2412 MHz), passive discovery.
+- **Not auto-starting at boot yet** → **resolvido em 2 dez**: o receiver é agora
+  `directBootAware` e recebe o `LOCKED_BOOT_COMPLETED` do boot — ver
+  [E2E-1 resolvido](#e2e-1-resolvido-boot-com-grupo-issue-3-2-dez).
 
 Requirements from [`../CONTRATO.md`](../CONTRATO.md) to verify here first: **C-01** (boot group on STA
 channel, passive), **C-02** (≥95% idle pings), **C-04** (no `channels[14]` in passive mode),
-**C-11** (group channel == STA channel).
+**C-11** (group channel == STA channel). C-02/C-04/C-11 measured green with the receiver up
+(build do main, 29/11); C-01 validado em 2 dez no build que integra esta PR e a #20
+(E2E-1 abaixo).
 
 ## Not tested
 
-A Free Your Cast install on this unit; several days of continuous use; a cold power cut; 5 GHz behaviour
+Several days of continuous use; a cold power cut; 5 GHz behaviour
 (the module is 2.4 GHz only); multiple simultaneous mirroring sources; HDMI/tuner picture; CEC; and any
-behaviour after a factory reset.
+behaviour after a factory reset. Free Your Cast install itself is covered above (foreground works;
+auto-start at boot validado em 2 dez — E2E-1 abaixo).
 
 ## Alteração de sistema feita para o receptor (2026-11-29)
 
@@ -133,6 +142,49 @@ recursos do fabricante no boot. **Não faz parte do app**: é configuração do 
 
 Sem essa entrada, o receptor não sobe sozinho após reinício neste aparelho. Os apps concorrentes
 (MaxShare e Kindlink) não foram alterados: o tratamento deles está no ticket #18, opt-in.
+
+## System alterations for the receiver (2026-12-01/02)
+
+Device-level changes made to get the receiver running as a privileged app with background
+location. **Not part of the APK** — device configuration, each one reversible.
+
+### 1. Priv-app install
+
+- APK: `/system/priv-app/FreeYourCast/FreeYourCast.apk` (root:root, 0644).
+- Allowlist: `/system/etc/permissions/privapp-permissions-freeyourcast.xml` — grants
+  `CONFIGURE_WIFI_DISPLAY`. **Inert on this build**: `ro.control_privapp_permissions` is
+  empty, so the allowlist mechanism never runs and the permission stays `granted=false`
+  (the stock receiver has it because it is platform-signed).
+- Default-permissions: `/system/etc/default-permissions/freeyourcast-defaults.xml` — tried
+  as a grant path for `ACCESS_BACKGROUND_LOCATION`; had no effect (kept for reference,
+  removable).
+- Pitfall: same `versionCode` in `/data` and `/system` makes Android drop the system copy
+  (`Expecting better updated system app`). Fix: `pm uninstall` (removes only the `/data`
+  update). `adb remount` does not persist across reboots — redo on every APK change.
+
+### 2. Background location grant (`ACCESS_BACKGROUND_LOCATION`)
+
+Why: without it Android 12+ denies location to an FGS started at boot and `createGroup`
+fails (issue #23 root cause). On this build the UI has no "Allow all the time" option,
+`pm grant`/`appops`/`default-permissions` are all blocked by the `APPLY_RESTRICTION` flag,
+which is re-applied on every boot.
+
+- File edited: `/data/misc_de/0/apexdata/com.android.permission/runtime-permissions.xml` —
+  in our `<package>` entry: `ACCESS_BACKGROUND_LOCATION granted="false" flags="4301"` →
+  `granted="true" flags="2100"` (0x2100 = `RESTRICTION_UPGRADE_EXEMPT`, the same hex the
+  stock receiver carries). After reboot the system normalised flags to `2300`, keeping the
+  exemption.
+- Result: appop leaves `foreground` mode; `createGroup ok: canal=1 freq=2412MHz` from a
+  background FGS, no UI opened; grant survived 2 reboots.
+- **Backups**: `/data/local/tmp/bkp/runtime-permissions.xml.bak` (original) and `.bak2`
+  (post-edit); copies on the Mac at `/private/tmp/mirtest/`.
+- **Reversal**: restore `.bak` over the file (`adb root`) + reboot. The original content is
+  this build's default; the system re-applies the restriction by itself.
+
+### 3. Not changed
+
+- Stock receivers (MaxShare, `com.screenshare.platform`, Kindlink) — opt-in via issue #18.
+- The `hi_lowram_config.xml` KillWhiteList entry above (2026-11-29) remains in place.
 
 ## Receptores concorrentes: modo "Receptor deste app" (issue #18)
 
@@ -156,4 +208,52 @@ Medido em 2026-11-29 (branch `feat/18-receptores-concorrentes`):
 - A autorização da chave foi feita pelo mantenedor, copiando a chave pública do app para
   `/data/misc/adb/adb_keys`, equivalente ao aceite do prompt. O aceite pela tela da TV não foi
   testado nesta medição.
+
+## E2E-1 resolvido: boot com grupo (issue #3, 2 dez)
+
+**O receptor agora sobe sozinho no boot e cria o grupo no canal do STA** — validado em 2
+reboots consecutivos:
+
+| Boot | Processo (sozinho) | Grupo | Canal | Ping ao roteador |
+|---|---|---|---|---|
+| 1 | PID 2835 (UI = launcher/Netflix, app não aberto) | `DIRECT-…-FreeYourCast` | 2412 (SCC) | 6/6, 0% perda |
+| 2 | PID 2906 | `DIRECT-…-FreeYourCast` | 2412 (SCC) | 6/6, 0% perda |
+
+**Como funciona (mecanismo)** — três peças, todas medidas nesta TV:
+
+1. **`android:directBootAware="true"` no `BootReceiver`** — a peça-chave. Esta TV envia
+   `LOCKED_BOOT_COMPLETED` no boot (antes do `USER_UNLOCKED`); sem `directBootAware` o
+   componente fica desabilitado durante o direct boot e perde o broadcast.
+2. **`ACCESS_BACKGROUND_LOCATION` concedida** (ver
+   [System alterations](#system-alterations-for-the-receiver-2026-12-0102)) — sem ela o
+   Android 12+ nega localização ao FGS iniciado em background e o `createGroup` falha com
+   `reason=0`.
+3. **`KillWhiteList` do `hi_lowram_config.xml`** (2026-11-29, acima) — sem ela o
+   `HiRMService` mata o processo logo após o boot.
+
+**Por que `LOCKED_BOOT_COMPLETED` e não `BOOT_COMPLETED`:** o `BOOT_COMPLETED` desta TV
+**nunca chega ao receiver** — o resolve do broadcast retorna vazio (`receiversSize:0`,
+`terminalCount=0`) especificamente para a action `BOOT_COMPLETED`, enquanto
+`LOCKED_BOOT_COMPLETED`, `BATTERY_LOW` e ações arbitrárias dispatcham normalmente para o
+**mesmo componente** (medido lado a lado, `stopped=false`, `exported=true`,
+`RECEIVE_BOOT_COMPLETED` granted). O AOSP stock não tem essa lógica: verificado no
+`services.jar` da TV (dexdump) — nenhum patch no `queryIntentReceiversInternal`,
+`collectReceiverComponents`, `enqueueOrderedBroadcastLocked` ou `BroadcastSkipPolicy`; o
+`ENFORCE_INTENTS_TO_MATCH_INTENT_FILTERS` (compat change 161252188) não é a causa
+(testado habilitado/desabilitado); IntentFirewall sem regras; `defer_boot_completed_broadcast`
+(desativado via `device_config`) não é a causa; `stopped`, `exported`, permissão,
+visibilidade de pacote, uid do remetente e flags todos eliminados. **Causa raiz do
+filtro não identificada** — não bloqueia mais, pois o `LOCKED_BOOT_COMPLETED` resolve.
+
+Nota: o `LOCKED_BOOT_COMPLETED` é enviado antes do STA estar pronto em alguns boots; o
+retry/backoff do `P2pReceiver` cria o grupo no canal correto quando o STA associa (nos 2
+boots medidos o STA já estava associado no momento do LOCKED).
+
+## Receptor: F-R2 (#24) — registro em aparelho
+
+O caso F-R2 (grupo alheio ocupando o slot sem broadcast sem grupo, com o grupo próprio
+ativo) **não foi observado nesta TV** durante toda a investigação (29/11 – 2/12) — conforme
+registrado na própria issue. A correção (TDD: teste RED em `GroupStateMachineTest` antes da
+correção mínima) está nesta entrega; a integração no `P2pReceiver` (4 linhas, "um rádio só")
+acompanha o código da issue #3 na PR #20.
 

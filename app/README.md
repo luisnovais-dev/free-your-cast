@@ -19,6 +19,8 @@ app/
     │   │   │   └── ReceiverRuntime.kt      estado compartilhado P2P/UI     [concreto]
     │   │   ├── p2p/
     │   │   │   ├── P2pReceiver.kt          grupo Wi-Fi Direct no canal do STA [concreto]
+    │   │   │   ├── ChannelPolicy.kt       regras puras de canal e decisão    [concreto]
+    │   │   │   ├── GroupStateMachine.kt  criar/manter/recriar/esperar     [concreto]
     │   │   │   └── RadioChannels.kt       canal ↔ frequência               [concreto]
     │   │   ├── config/ConfigRepository.kt  todas as chaves do contrato      [concreto]
     │   │   ├── protocol/Protocol.kt        interface comum dos protocolos
@@ -28,7 +30,7 @@ app/
     │   │   ├── dlna/DlnaRenderer.kt        [stub]
     │   │   └── discovery/MdnsAdvertiser.kt [stub]
     │   └── res/                    strings (pt-BR), tema, preferences.xml, vetores
-    └── test/java/dev/freeyourcast/p2p/RadioChannelsTest.kt   [concreto]
+    └── test/java/dev/freeyourcast/p2p/  RadioChannelsTest, ChannelPolicyTest, GroupStateMachineTest  [concreto]
 ```
 
 ## Concreto vs stub

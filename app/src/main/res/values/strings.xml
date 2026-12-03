@@ -9,6 +9,7 @@
     <string name="notification_text_active">%1$s · %2$s</string>
     <!-- Permissões -->
     <string name="permission_denied">Permissões negadas: alguns protocolos não vão funcionar.</string>
+    <string name="background_location_hint">Para o receptor criar o grupo sozinho ao ligar a TV, permita a Localização sempre (Configurações → Apps → Free Your Cast → Permissões → Localização). Sem isso ele funciona, mas só depois de abrir o app.</string>
     <!-- Tela de configuração -->
     <string name="pref_category_p2p">Receptor Wi-Fi Direct</string>
     <string name="pref_category_protocols">Protocolos</string>
