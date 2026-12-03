@@ -32,7 +32,8 @@ app/
     │   └── res/                    strings (pt-BR), tema, preferences.xml, vetores
     └── test/java/dev/freeyourcast/p2p/  RadioChannelsTest, ChannelPolicyTest, GroupStateMachineTest,
                                         ForeignGroupRemovalTest, NoGroupBroadcastTest,
-                                        SettleBurstTest, SettleTimerTest  [concreto]
+                                        SettleBurstTest, SettleTimerTest, GroupCredentialsTest,
+                                        WifiP2pGroupConfigTest  [concreto]
 ```
 
 ## Concreto vs stub
