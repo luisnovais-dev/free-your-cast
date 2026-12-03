@@ -1,6 +1,7 @@
 package dev.freeyourcast.p2p
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,11 +141,14 @@ class GroupStateMachineTest {
         val m = GroupStateMachine()
         val oldGen = m.startAndCreateAt(2412)
         m.stop()
+        val genAfterStop = m.generation
         m.start()
         // callback antigo não pode liberar a trava do pedido novo
         assertEquals(emptyList<GroupEffect>(), m.onCreateSucceeded(oldGen, 2412))
         assertEquals(emptyList<GroupEffect>(), m.onCreateFailed(oldGen, errorCode))
-        assertEquals(m.generation, m.generation)
+        // A geração muda em stop() e em start(): sem o incremento de start(), o
+        // callback antigo valeria para a geração nova (invariante F3).
+        assertNotEquals(genAfterStop, m.generation)
         val fresh = m.reevaluate(2412)
         assertEquals(1, fresh.filterIsInstance<GroupEffect.CreateGroup>().size)
         assertEquals(emptyList<GroupEffect>(), m.reevaluate(2412))
