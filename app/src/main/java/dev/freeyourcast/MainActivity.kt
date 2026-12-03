@@ -56,7 +56,13 @@ class MainActivity : AppCompatActivity() {
             // pode ser pedido junto com a localização comum (é negado em silêncio). Só
             // depois de FINE concedido o sistema oferece "Permitir sempre" (issue #23).
             // Em API 29 o pedido não é feito (limitação declarada na PR).
-            if (denied.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // O pedido depende só da localização comum concedida — se o NEARBY (API 33+)
+            // for negado, o background ainda deve ser pedido.
+            val fineGranted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (fineGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 requestBackgroundLocation()
             }
         }
